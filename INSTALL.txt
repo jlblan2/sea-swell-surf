@@ -1,0 +1,79 @@
+SEA-SWELL-SURF - HOW TO INSTALL ON YOUR PHONE
+=============================================
+
+Sea-Swell-Surf is a web app. It does not come from the App Store or Google
+Play. You open its web page once, add it to your Home Screen, and from then on
+it opens like any other app.
+
+Web address:   https://jlblan2.github.io/sea-swell-surf/
+
+Do the install where you have a good internet connection (home WiFi is best).
+
+
+iPHONE (or iPad)
+----------------
+1. Open Safari and go to:  https://jlblan2.github.io/sea-swell-surf/
+2. Tap the Share button (the square with an arrow pointing up). On an iPhone
+   it is at the bottom of the screen; on an iPad it is at the top.
+3. Scroll down the list and tap "Add to Home Screen".
+   If you do not see it, scroll to the bottom, tap "Edit Actions..." and add it.
+4. Tap "Add" (top right).
+5. Close Safari. Find the Sea-Swell-Surf icon on your Home Screen and tap it.
+
+
+ANDROID PHONE
+-------------
+1. Open Chrome and go to:  https://jlblan2.github.io/sea-swell-surf/
+2. Tap the menu (three dots, top right).
+3. Tap "Add to Home screen" or "Install app", then tap "Install".
+4. Find the Sea-Swell-Surf icon on your Home screen or in the app drawer.
+
+Samsung Internet browser: tap the menu (three lines, bottom right), then
+"Add to" (or "Add page to"), then "Home screen".
+
+
+THE FIRST TIME YOU OPEN IT
+--------------------------
+1. Read the disclaimer and tap to accept it. It is asked only once.
+2. Search for a beach or town (or type "lat, lon"), zoom in, and tap right on
+   the water's edge. The first forecast for a beach takes 10-40 seconds while
+   it downloads the seabed survey; after that the same beach opens quickly.
+3. The location button (the circle, top right) moves the map to where you
+   are. If the phone asks to allow Location, choose "While Using the App".
+
+
+USING IT
+--------
+* The bar under the search box picks the hour: the arrows step one hour, the
+  slider moves through the week. The colour shows the status (boating) or the
+  surf rating (surfing).
+* Map: the five seabed profiles, wind barb, swell arrows and longshore
+  current for that hour. "Colour" colours the map by wave height, swell,
+  wind waves, wave period, wind, visibility, rain, cloud, air temperature,
+  current, water temperature or tide.
+* Hours: the whole week, one row per hour. Tap a row to pick it. Scroll
+  sideways for more columns.
+* Profile: the cross-section of the beach with the waves breaking on it, and
+  the tide curve underneath (tap it to pick an hour).
+* Guidance (boating) or Surf report (surfing): what to expect and how to go
+  out and come in through the surf.
+* Settings: Boating or Surfing, your boat and limits or your surfing ability,
+  units, and the offshore bearing for awkward beaches.
+
+
+GOOD TO KNOW
+------------
+* With no signal the app still opens and shows the last forecast it
+  downloaded for a beach (it says OFFLINE), and the map pictures you have
+  already looked at. A new beach needs a connection.
+* Always open it from the Home Screen icon. On an iPhone the icon and Safari
+  keep separate data.
+* Updates: when you open the app with an internet connection it picks up any
+  new version by itself; close the app and open it again to use it.
+* Settings > "Clear downloaded data" frees the phone's storage.
+
+
+TO REMOVE IT
+------------
+iPhone:  press and hold the icon, tap "Remove App", then "Delete App".
+Android: press and hold the icon, then tap "Uninstall".

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sea-Swell-Surf tests</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; background: #fff; color: #111; padding: 16px; }
+  .pass { color: #0a7a2f; } .fail { color: #b00020; font-weight: bold; }
+  #summary { font-size: 1.2em; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>Sea-Swell-Surf tests</h1>
+<p>Checks the JavaScript model against reference results from the Windows app's Python model
+(tests/ref.json, written by tools/make_ref.py).</p>
+<p id="summary">Running…</p>
+<ul id="out"></ul>
+<script type="module">
+import * as sm from './js/surfmodel.js';
+import * as gd from './js/guidance.js';
+
+const out = document.getElementById('out');
+let pass = 0, fail = 0;
+function check(name, ok, detail = '') {
+  ok ? pass++ : fail++;
+  const li = document.createElement('li');
+  li.className = ok ? 'pass' : 'fail';
+  li.textContent = (ok ? 'PASS ' : 'FAIL ') + name + (detail ? ' — ' + detail : '');
+  if (!ok) out.prepend(li); else out.appendChild(li);
+}
+const close = (a, b, tol = 1e-6) => (a === null && b === null) || (a != null && b != null && Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)));
+
+const ref = await (await fetch('tests/ref.json', { cache: 'no-store' })).json();
+
+for (const [T, h, k] of ref.wavenumber) check(`wavenumber T=${T} h=${h}`, close(sm.wavenumber(T, h), k, 1e-9));
+for (const [T, h, k, C, Cg] of ref.celerities) {
+  const [k2, C2, Cg2] = sm.celerities(T, h);
+  check(`celerities T=${T} h=${h}`, close(k2, k, 1e-9) && close(C2, C, 1e-9) && close(Cg2, Cg, 1e-9));
+}
+for (const [H, T, th, h1, h2, H2, th2] of ref.transform) {
+  const [a, b] = sm.transform(H, T, th, h1, h2);
+  check(`transform theta=${th} to ${h2} m`, close(a, H2, 1e-9) && close(b, th2, 1e-9), `${a} vs ${H2}`);
+}
+for (const [a, b, r] of ref.relAngle) check(`relAngle ${a},${b}`, close(sm.relAngle(a, b), r, 1e-9), `${sm.relAngle(a, b)} vs ${r}`);
+
+const c = ref.combine;
+const trains = c.trains.map((t) => ({ name: t.name, height: t.height, period: t.period, fromDir: t.from_dir }));
+const inc = sm.combine(trains, c.az, c.hModel, c.hStart);
+check('combine Hs, period, angle', close(inc.hs, c.hs, 1e-9) && close(inc.period, c.period) && close(inc.theta, c.theta, 1e-9),
+  `${inc.hs.toFixed(4)} ${inc.period} ${inc.theta.toFixed(3)} vs ${c.hs.toFixed(4)} ${c.period} ${c.theta.toFixed(3)}`);
+
+for (const [g, gp] of ref.groupPeriod) {
+  const r = sm.groupPeriod(g.map((t) => ({ name: t.name, height: t.height, period: t.period, fromDir: t.from_dir })));
+  check(`groupPeriod -> ${gp}`, close(r, gp, 1e-9), String(r));
+}
+for (const [w, a, r] of ref.windRelation) check(`windRelation ${w} on ${a}`, gd.windRelation(w, a) === r);
+for (const [lat, lon, t, e] of ref.sun) {
+  const v = gd.sunElevation(lat, lon, new Date(t));
+  check(`sun elevation ${lat},${lon} ${t}`, Math.abs(v - e) < 0.01, `${v.toFixed(3)} vs ${e.toFixed(3)}`);
+}
+
+for (const r of ref.ratings) {
+  const i = r.in;
+  const rep = {
+    hb: i.hb, hSet: i.hb * 1.27, kind: i.kind, period: i.period, windKn: i.wind, windRel: i.rel, current: 0.1,
+    lines: [{ xOut: 150, xIn: 100, depth: 1.5, hb: i.hb, kind: i.kind, atShore: i.atShore }],
+  };
+  const [rating, why] = gd.surfRating(rep, { ...gd.DEFAULTS, ability: i.ability });
+  const same = rating === r.out[0] && JSON.stringify(why) === JSON.stringify(r.out[1]);
+  check(`surf rating ${i.ability} ${i.hb} m ${i.period} s ${i.rel} ${i.kind} -> ${r.out[0]}`, same,
+    same ? '' : rating + ' | ' + why.join(' ') + ' || ' + r.out[1].join(' '));
+}
+
+for (const p of ref.profiles) {
+  const t0 = performance.now();
+  const r = sm.runProfile(p.xs, p.zs, p.wl, p.inc);
+  const ms = (performance.now() - t0).toFixed(1);
+  const o = p.out;
+  let ok = r.lines.length === o.lines.length;
+  const why = [];
+  if (!ok) why.push(`${r.lines.length} lines vs ${o.lines.length}`);
+  r.lines.forEach((l, j) => {
+    const e = o.lines[j];
+    if (!e) return;
+    if (!(close(l.xOut, e.xOut) && close(l.xIn, e.xIn) && close(l.hb, e.hb, 1e-6) && l.kind === e.kind && l.atShore === e.atShore && close(l.iribarren, e.iribarren, 1e-6))) {
+      ok = false; why.push(`line ${j + 1}: ${l.xOut}/${l.xIn} ${l.hb.toFixed(4)} ${l.kind} vs ${e.xOut}/${e.xIn} ${e.hb.toFixed(4)} ${e.kind}`);
+    }
+  });
+  for (const [k, v] of [['vMax', r.vMax], ['setBreakX', r.setBreakX], ['surfWidth', r.surfWidth], ['shorelineX', r.shorelineX], ['gamma', r.gamma]]) {
+    if (!close(v, o[k], 1e-6)) { ok = false; why.push(`${k} ${v} vs ${o[k]}`); }
+  }
+  for (const [x, hs] of Object.entries(o.hsAt)) {
+    const pt = r.points.find((q) => q.x === Number(x));
+    const v = pt ? pt.hs : null;
+    if (!close(v, hs, 1e-6)) { ok = false; why.push(`Hs at ${x} m ${v} vs ${hs}`); }
+  }
+  check(`profile: ${p.name} (${ms} ms)`, ok, why.join('; '));
+}
+
+document.getElementById('summary').textContent = `${pass} passed, ${fail} failed`;
+document.getElementById('summary').className = fail ? 'fail' : 'pass';
+window.testResult = { pass, fail };
+</script>
+</body>
+</html>

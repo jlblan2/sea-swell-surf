@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1929">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sea-Swell-Surf">
+<title>Sea-Swell-Surf</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+<script src="disclaimer.js" data-app="Sea-Swell-Surf"></script>
+<script src="vendor/leaflet/leaflet.js"></script>
+</head>
+<body>
+<header>
+  <form id="searchForm" autocomplete="off">
+    <input id="place" type="search" placeholder="Beach, town or lat, lon" enterkeyhint="search" aria-label="Place">
+    <button type="submit" class="small-btn">Find</button>
+    <button type="button" id="gpsBtn" class="icon-btn" aria-label="Go to my location" title="My location">&#9678;</button>
+  </form>
+  <div id="places" class="places" hidden></div>
+</header>
+
+<div id="hourBar" class="hourbar" hidden>
+  <button id="prevHour" class="icon-btn" aria-label="Previous hour">&#9664;</button>
+  <div class="hourmid">
+    <div id="hourLabel" class="hourlabel">&nbsp;</div>
+    <input id="hourSlider" type="range" min="0" max="0" value="0" aria-label="Forecast hour">
+  </div>
+  <button id="nextHour" class="icon-btn" aria-label="Next hour">&#9654;</button>
+</div>
+
+<main>
+  <!-- ============ MAP ============ -->
+  <section class="tab active" id="tab-map">
+    <div id="map"></div>
+    <div class="mapbar">
+      <label>Colour
+        <select id="layer"></select>
+      </label>
+      <button type="button" id="infoBtn" class="small-btn">Beach info</button>
+    </div>
+    <div id="beachInfo" class="beachinfo" hidden></div>
+  </section>
+
+  <!-- ============ HOURS ============ -->
+  <section class="tab" id="tab-hours">
+    <div class="tablewrap"><table id="hours"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- ============ PROFILE ============ -->
+  <section class="tab" id="tab-profile">
+    <div class="profbar">
+      <select id="whichProfile" aria-label="Profile"></select>
+      <select id="reach" aria-label="Show out to">
+        <option value="auto">auto</option><option value="300">300 m</option>
+        <option value="600">600 m</option><option value="1000">1000 m</option><option value="2000">2000 m</option>
+      </select>
+    </div>
+    <canvas id="profile"></canvas>
+  </section>
+
+  <!-- ============ REPORT ============ -->
+  <section class="tab" id="tab-report">
+    <div id="banner" class="banner">&nbsp;</div>
+    <div id="report" class="report"></div>
+  </section>
+
+  <!-- ============ SETTINGS ============ -->
+  <section class="tab" id="tab-settings">
+    <div class="card">
+      <h2>Use the forecast for</h2>
+      <div class="seg" id="modeSeg">
+        <button type="button" class="seg-btn" data-v="boat">Boating</button>
+        <button type="button" class="seg-btn" data-v="surf">Surfing</button>
+      </div>
+    </div>
+    <div class="card" id="boatCard">
+      <h2>Boat</h2>
+      <label class="field"><span>Boat length (ft)</span><input id="boat_ft" type="number" min="1" step="1" inputmode="decimal"></label>
+      <label class="field"><span>Speed you hold through the surf (kn)</span><input id="speed_kn" type="number" min="1" step="0.5" inputmode="decimal"></label>
+      <label class="field"><span>Largest breaker you accept (ft)</span><input id="limit_ft" type="number" min="0.5" step="0.5" inputmode="decimal"></label>
+      <p class="hint"><b>NO-GO</b>: set waves above your limit, a third of the boat's length or more, or plunging breakers a quarter of its length or more.
+      <b>CAUTION</b>: set waves near your limit or a fifth of the boat's length, plunging breakers, a strong longshore current or a strong onshore wind.
+      <b>GO</b>: within those limits. These are guides for planning, not rules: follow your organization's operating limits.</p>
+    </div>
+    <div class="card" id="surfCard">
+      <h2>Surfing ability</h2>
+      <div class="seg" id="abilitySeg">
+        <button type="button" class="seg-btn" data-v="beginner">Beginner</button>
+        <button type="button" class="seg-btn" data-v="intermediate">Intermediate</button>
+        <button type="button" class="seg-btn" data-v="advanced">Advanced</button>
+      </div>
+      <p class="hint">Ratings: VERY GOOD, GOOD, FAIR, POOR or FLAT, from the wave size against your ability, the swell period, the wind and the type of breaker. TOO BIG: set waves over about 4 ft (beginner), 8 ft (intermediate) or 30 ft (advanced). The scoring is the developer's judgment, not calibrated against surf reports.</p>
+    </div>
+    <div class="card">
+      <h2>Units</h2>
+      <div class="seg" id="unitsSeg">
+        <button type="button" class="seg-btn" data-v="US">ft / kn / yd</button>
+        <button type="button" class="seg-btn" data-v="SI">m / m/s / m</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Offshore bearing</h2>
+      <label class="field"><span>Direction straight out to sea, degrees true (blank = found automatically)</span><input id="offshore_az" type="number" min="0" max="360" step="1" inputmode="decimal" placeholder="auto"></label>
+      <p class="hint">Set it by hand near inlets, piers and bays where the automatic direction is wrong, then press Forecast again.</p>
+      <button type="button" id="reloadBtn" class="big-btn">Forecast this beach again</button>
+    </div>
+    <div class="card">
+      <h2>About</h2>
+      <p class="hint">Sea-Swell-Surf forecasts the sea, swell and surf on a beach for boats going out through and coming in through the surf, and for surfers.
+      Seabed: NOAA NCEI (CUDEM / ETOPO 2022). Sea, swell, wind, weather, tide and currents: Open-Meteo.com (CC BY 4.0). Imagery: Esri, Maxar, Earthstar Geographics.
+      Sandbars move with every storm, and the surf model treats the seabed as straight along the beach: always look at the surf yourself before committing.</p>
+      <p class="hint" id="version"></p>
+      <button type="button" id="disclaimerBtn" class="small-btn">Disclaimer</button>
+      <button type="button" id="clearBtn" class="small-btn">Clear downloaded data</button>
+    </div>
+  </section>
+</main>
+
+<div id="status" class="status">Tap a beach on the map, or search for a place.</div>
+
+<nav class="tabbar">
+  <button data-tab="map" class="active"><span>&#128506;</span>Map</button>
+  <button data-tab="hours"><span>&#9776;</span>Hours</button>
+  <button data-tab="profile"><span>&#8779;</span>Profile</button>
+  <button data-tab="report"><span>&#9873;</span><b id="reportTabName">Guidance</b></button>
+  <button data-tab="settings"><span>&#9881;</span>Settings</button>
+</nav>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
