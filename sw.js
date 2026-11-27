@@ -1,4 +1,4 @@
-const CACHE = 'sss-v1';
+const CACHE = 'sss-v2';
 const TILES = 'ssstiles';     // map pictures seen before, so the map works offshore
 const ASSETS = [
   './',
@@ -20,6 +20,7 @@ const ASSETS = [
   './vendor/leaflet/leaflet.css',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './Sea-Swell-Surf%20Users%20Manual.pdf',     // so the manual opens offshore with no signal
 ];
 
 self.addEventListener('install', (event) => {

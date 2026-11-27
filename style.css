@@ -63,6 +63,7 @@ tbody tr.sel td { outline: 2px solid #2f8cff; outline-offset: -2px; font-weight:
 .seg-btn:last-child { border-right: 0; }
 .seg-btn.on { background: var(--accent); color: #fff; font-weight: 600; }
 .hint { color: var(--muted); font-size: 13px; }
+.manual-link { display: inline-block; margin: 0 6px 6px 0; text-decoration: none; }
 
 .status { padding: 5px 10px; font-size: 13px; color: var(--muted); background: #08131f; border-top: 1px solid var(--line); min-height: 26px; }
 .status.err { color: #ffb4a8; }

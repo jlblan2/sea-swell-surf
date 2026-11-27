@@ -23,6 +23,8 @@ try { Object.assign(s, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch 
 const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(s)); } catch (e) { /* private mode */ } };
 
 let beach = null, hours = [], reports = [], k = 0, busy = false;
+// read-only view of the loaded forecast, for tools/shot.html (the manual's screenshots)
+window.sss = { get beach() { return beach; }, get hours() { return hours; }, select: (j) => select(j) };
 
 // ---------------------------------------------------------------- status line
 function status(text, kind = '') {

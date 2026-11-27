@@ -45,5 +45,10 @@ shown: Open-Meteo counts each point against its free limits and slows down busy 
 - `disclaimer.js`, `LICENSE` — shared with the other apps
 - `vendor/leaflet` — Leaflet 1.9.4, kept here so the map works offline
 - `tools/make_icons.py` — draws the icons; `tools/make_ref.py` — test references
+- `Sea-Swell-Surf Users Manual` (.pdf/.docx/.doc) — the phone manual, linked from Settings > About
+  and kept offline by the service worker. Rebuild: serve the folder on port 8480, then
+  `python tools/shoot.py` (headless Edge photographs each scene of `tools/shot.html`) and
+  `python tools/make_guide.py` (python-docx, Pillow, LibreOffice for .doc/.pdf). Bump the
+  `sss-v` cache in sw.js when the PDF changes.
 
 Copyright (c) 2026 N. Tesla, Inc. All rights reserved. See LICENSE.
