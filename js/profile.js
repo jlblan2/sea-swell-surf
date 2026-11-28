@@ -166,7 +166,7 @@ export class ProfileView {
       if (v <= lo || v >= hi) continue;
       const yy = Y(v);
       c.strokeStyle = '#0003'; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(L, yy); c.lineTo(R, yy); c.stroke(); c.setLineDash([]);
-      c.fillStyle = '#334'; c.fillText(`${v >= 0 ? '+' : ''}${us ? v.toFixed(0) : v.toFixed(1)}`, L - 2, yy);
+      c.fillStyle = '#334'; c.fillText(Math.abs(v) < 1e-9 ? '0' : `${v >= 0 ? '+' : ''}${us ? v.toFixed(0) : v.toFixed(1)}`, L - 2, yy);
     }
     c.strokeStyle = '#2471a3'; c.lineWidth = 2; c.beginPath();
     lv.forEach((v, i) => (i ? c.lineTo(X(a + i), Y(v)) : c.moveTo(X(a), Y(v)))); c.stroke(); c.lineWidth = 1;

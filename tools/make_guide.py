@@ -571,7 +571,9 @@ table(["Drawn as", "Meaning"], [
     ["Red dashed line", "Where the bigger set waves start to break. Wait outside it."],
     ["Purple line", "The longshore current across the surf zone."],
     ["Tide curve", "Sea level over the 24 hours around the hour picked; red line = that hour. "
-                   "Highs and lows are marked with time and height. Tap the curve to pick an hour."],
+                   "Highs and lows are marked with time and height. It is coloured by height like the "
+                   "map's Tide height layer: browns below mean sea level, yellow near it, blues "
+                   "above. Tap the curve to pick an hour."],
 ], [1.6, 4.9])
 para("Above the drawing, the first menu picks which of the five profiles to draw (for example "
      "“200 m to the NNW”), to compare the bar along the beach. The second sets how far out "
