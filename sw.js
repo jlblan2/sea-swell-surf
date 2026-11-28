@@ -1,4 +1,4 @@
-const CACHE = 'sss-v2';
+const CACHE = 'sss-v3';
 const TILES = 'ssstiles';     // map pictures seen before, so the map works offshore
 const ASSETS = [
   './',

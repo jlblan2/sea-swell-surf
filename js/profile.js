@@ -2,6 +2,7 @@
 // wave height band, break lines, where set waves break and the longshore current, and the
 // tide curve for the 24 hours around that hour underneath (tap it to pick an hour).
 import * as gd from './guidance.js';
+import { TIDE_BANDS } from './mapview.js';
 
 const FONT = '-apple-system, "Segoe UI", Roboto, sans-serif';
 
@@ -144,8 +145,29 @@ export class ProfileView {
         c.fillText(hh === 0 ? gd.niceTime(hours[j].time).slice(0, 3) : hours[j].time.slice(11, 16), X(j), BB + 2);
       }
     }
-    c.fillStyle = '#cfe6f7'; c.beginPath(); c.moveTo(L, BB);
-    lv.forEach((v, i) => c.lineTo(X(a + i), Y(v))); c.lineTo(R, BB); c.closePath(); c.fill();
+    // Fill under the curve with the map's tide height colours, so each height reads the same
+    // colour here as on the map's "Tide height" layer.
+    c.save(); c.beginPath(); c.moveTo(L, BB);
+    lv.forEach((v, i) => c.lineTo(X(a + i), Y(v))); c.lineTo(R, BB); c.closePath(); c.clip();
+    c.globalAlpha = 0.8;
+    let below = -1e9;
+    for (const [top, col] of TIDE_BANDS) {
+      const y0 = Math.min(BB, Y(Math.max(below * f, lo))), y1 = Math.max(BT, Y(Math.min(top * f, hi)));
+      below = top;
+      if (y0 <= y1) continue;
+      c.fillStyle = col; c.fillRect(L, y1, R - L, y0 - y1);
+    }
+    c.restore();
+    // Thin height marks for the band edges inside the chart, labelled like the map key.
+    const us = f !== 1;
+    c.font = `9px ${FONT}`; c.textAlign = 'right'; c.textBaseline = 'middle';
+    for (let j = 0; j < TIDE_BANDS.length - 1; j++) {
+      const v = TIDE_BANDS[j][0] * f;
+      if (v <= lo || v >= hi) continue;
+      const yy = Y(v);
+      c.strokeStyle = '#0003'; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(L, yy); c.lineTo(R, yy); c.stroke(); c.setLineDash([]);
+      c.fillStyle = '#334'; c.fillText(`${v >= 0 ? '+' : ''}${us ? v.toFixed(0) : v.toFixed(1)}`, L - 2, yy);
+    }
     c.strokeStyle = '#2471a3'; c.lineWidth = 2; c.beginPath();
     lv.forEach((v, i) => (i ? c.lineTo(X(a + i), Y(v)) : c.moveTo(X(a), Y(v)))); c.stroke(); c.lineWidth = 1;
     c.font = `bold 10px ${FONT}`; c.textBaseline = 'bottom'; c.fillStyle = '#1b4f72';
