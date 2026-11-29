@@ -56,8 +56,23 @@ $('layer').addEventListener('change', () => {
   mapView.setLayer($('layer').value);
   try { localStorage.setItem('sss.layer', $('layer').value); } catch (e) { /* fine */ }
 });
+// The Seabed button: the offshore-to-beach cross-section (the Profile tab's drawing, without
+// the tide curve) in a panel under the map, so the map and the seabed show together.
+const seabed = new ProfileView($('seabed'), (j) => select(j));
+function showSeabed(on) {
+  $('seabedPanel').hidden = !on;
+  $('seabedBtn').classList.toggle('on', on);
+  $('seabedBtn').setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem('sss.seabed', on ? '1' : ''); } catch (e) { /* fine */ }
+  mapView.map.invalidateSize();
+  if (on) seabed.draw();
+}
+let seabedOn = false;
+try { seabedOn = localStorage.getItem('sss.seabed') === '1'; } catch (e) { /* fine */ }
+showSeabed(seabedOn);
+$('seabedBtn').addEventListener('click', () => showSeabed($('seabedPanel').hidden));
 $('infoBtn').addEventListener('click', () => { $('beachInfo').hidden = !$('beachInfo').hidden; mapView.map.invalidateSize(); });
-$('whichProfile').addEventListener('change', () => { profile.which = +$('whichProfile').value; profile.draw(); });
+$('whichProfile').addEventListener('change', () => { profile.which = seabed.which = +$('whichProfile').value; profile.draw(); seabed.draw(); });
 $('reach').addEventListener('change', () => { profile.reach = $('reach').value; profile.draw(); });
 
 // ---------------------------------------------------------------- loading a beach
@@ -85,7 +100,7 @@ async function load(lat, lon) {
       o.value = j; o.textContent = gd.sideName(t.offsetM, beach.shore.offshoreAz).replace(/^./, (c) => c.toUpperCase());
       $('whichProfile').appendChild(o);
     });
-    profile.which = gd.midIndex(beach);
+    profile.which = seabed.which = gd.midIndex(beach);
     $('whichProfile').value = profile.which;
     beachInfo();
     fillTable(true);
@@ -193,6 +208,7 @@ function select(j) {
   [...rows].forEach((tr) => tr.classList.toggle('sel', +tr.dataset.k === k));
   scrollRow();
   profile.show(beach, hours, k, u);
+  seabed.show(beach, hours, k, u);
   mapView.setHour(mapData(rep, h));
   report(rep, h, surf, shown);
 }

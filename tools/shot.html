@@ -78,6 +78,8 @@ f.onload = async () => {
     await wait(2500);
     if (scene === 'map' || scene === 'surf-map') {
       // default view
+    } else if (scene === 'seabed') {
+      $('seabedBtn').click();
     } else if (scene === 'beachinfo') {
       $('infoBtn').click();
     } else if (scene === 'hours' || scene === 'surf-hours') {

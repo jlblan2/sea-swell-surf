@@ -33,7 +33,7 @@ BASE = "http://localhost:8480/tools/shot.html?scene="
 PORT = 9334
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCREENS = os.path.join(HERE, "screens")
-SCENES = ["disclaimer", "first", "search", "map", "beachinfo", "hours", "profile", "guidance", "guidance-2",
+SCENES = ["disclaimer", "first", "search", "map", "beachinfo", "hours", "profile", "seabed", "guidance", "guidance-2",
           "settings", "settings-2", "surf-map", "surf-hours", "surf-report", "surf-report-2", "surf-settings",
           "layer-swell", "layer-windwave", "layer-period", "layer-wind", "layer-vis", "layer-rain",
           "layer-cloud", "layer-air", "layer-current", "layer-sst", "layer-tide"]

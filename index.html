@@ -40,10 +40,12 @@
   <!-- ============ MAP ============ -->
   <section class="tab active" id="tab-map">
     <div id="map"></div>
+    <div id="seabedPanel" class="seabed" hidden><canvas id="seabed"></canvas></div>
     <div class="mapbar">
       <label>Colour
         <select id="layer"></select>
       </label>
+      <button type="button" id="seabedBtn" class="small-btn" aria-pressed="false">Seabed</button>
       <button type="button" id="infoBtn" class="small-btn">Beach info</button>
     </div>
     <div id="beachInfo" class="beachinfo" hidden></div>

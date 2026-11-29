@@ -405,6 +405,9 @@ table(["Part", "What it is for"], [
                  "the slider moves through the week (section 4)."],
     ["Main area", "The tab you have open: Map, Hours, Profile, Guidance (or Surf report) or "
                   "Settings."],
+    ["Bar under the map", "Colour picks what the map is coloured by (section 6). Seabed shows "
+                          "the seabed from offshore to the beach under the map (section 8). "
+                          "Beach info shows where the beach is and which survey it uses."],
     ["Status line", "What the app is doing, and messages such as OFFLINE."],
     ["Tab bar (bottom)", "Switches between the five tabs."],
 ], [1.6, 4.9])
@@ -580,6 +583,14 @@ para("Above the drawing, the first menu picks which of the five profiles to draw
      "to draw: “auto” fits the surf zone.")
 note("The tide times are from the forecast for the open sea offshore. Inside inlets and bays the "
      "tide is later; use the official tide tables for exact times.")
+h2("The seabed under the map")
+phone("seabed", "Seabed on: the cross-section under the map for the same hour.")
+para("Tap Seabed under the map to see the seabed from offshore to the beach without leaving the "
+     "map. It is the same cross-section as the Profile tab, for the same hour and the same "
+     "profile (the yellow line on the map unless you picked another on the Profile tab), with the "
+     "breaking waves, the sets line and the longshore current. Use the hour bar and it follows. "
+     "Tap Seabed again to hide it and give the map the whole screen. The app remembers whether it "
+     "was on.")
 
 page_break()
 
