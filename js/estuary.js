@@ -29,6 +29,7 @@ const ROUTE_DREF = 2.0;       // following the channel: water this deep costs tw
 const MARK_PULL = 0.5;        // ... and water within 150 m of a channel mark costs this much
 const MARK_RADIUS = 20000.0;  // chart marks looked up within this distance of the point
 const MARK_HOP = 5000.0;      // ... and chained to it, each within this distance of the next
+const MARK_REACH = 60000.0;   // a channel's buoys are followed out to sea at most this far
 
 const CHART_URL = 'https://encdirect.noaa.gov/arcgis/rest/services/encdirect/{s}/MapServer/{l}/query';
 // NOAA ENC Direct layers: [service, layer, kind] for lateral and safe water buoys and beacons
@@ -81,10 +82,22 @@ export async function chartMarks(lat, lon, radius = MARK_RADIUS) {
   return out;
 }
 
-// The channel's outer marker (sea buoy): of the marks chained to the point (each within
-// MARK_HOP of the next), a safe water mark nearly as deep as the deepest, else the deepest,
-// that is out at sea. With seawardAz, only marks out that way (within 75 deg) count.
-export async function outerMarker(lat, lon, marks, seawardAz = null) {
+const markKey = (m) => m.lat.toFixed(4) + ',' + m.lon.toFixed(4);
+const turn = (a, b) => Math.abs((((a - b + 180) % 360) + 360) % 360 - 180);
+
+// The channel's outer marker (sea buoy) and the mark where the channel reaches open water.
+// 1. The entrance: of the marks chained to the point (each within MARK_HOP of the next), the
+//    nearest one out in open water (a mark in a lagoon or river sees land almost all round).
+// 2. From there the buoys are followed out to sea, each next one within MARK_HOP (a safe water
+//    mark within 1.6 MARK_HOP) and no more than 45 deg off the way the channel is heading, to
+//    the last one: the outer marker. Not the deepest mark: a dredged channel can be deeper
+//    inside the jetties than out at the sea buoy.
+// more(lat, lon), when given, looks up more marks around a point, so a long channel is
+// followed past the first search area (up to MARK_REACH from the point). With seawardAz only
+// marks out that way count, and the channel heads that way.
+// Returns [outer marker, entrance mark, all marks seen] or null.
+export async function outerMarker(lat, lon, marks, seawardAz = null, more = null) {
+  marks = marks.slice();
   const P = marks.map((m) => toLocal(lat, lon, m.lat, m.lon));
   const inset = new Set();
   marks.forEach((m, i) => { if (Math.hypot(...P[i]) <= MARK_HOP) inset.add(i); });
@@ -98,32 +111,83 @@ export async function outerMarker(lat, lon, marks, seawardAz = null) {
       }
     }
   }
-  let cand = [...inset].filter((i) => Math.hypot(...P[i]) >= 300);
+  let cand = [...inset];
   if (seawardAz != null) {
-    cand = cand.filter((i) => Math.abs((((Math.atan2(P[i][0], P[i][1]) / RAD - seawardAz + 180) % 360) + 360) % 360 - 180) <= 75);
+    cand = cand.filter((i) => Math.hypot(...P[i]) < 300 || turn(Math.atan2(P[i][0], P[i][1]) / RAD, seawardAz) <= 75);
   }
   if (!cand.length) return null;
   const vals = await bathy.sample(cand.map((i) => [marks[i].lon, marks[i].lat]));
   cand.forEach((i, j) => { const v = vals[j]; marks[i].depth = v && v.z < 0 ? -v.z : 0; });
-  cand = cand.filter((i) => marks[i].depth > 0);
-  if (!cand.length) return null;
-  const deep = Math.max(...cand.map((i) => marks[i].depth));
-  const safe = (i) => marks[i].kind === 'safe' && marks[i].depth >= 0.7 * deep;
-  const order = cand.slice().sort((a, b) => (safe(b) - safe(a)) || (marks[b].depth - marks[a].depth));
-  for (const i of order.slice(0, 5)) if (await atSea(marks[i].lat, marks[i].lon)) return marks[i];
-  return null;
+  cand = cand.filter((i) => marks[i].depth > 1).sort((a, b) => Math.hypot(...P[a]) - Math.hypot(...P[b]));
+  // 1. the entrance: the nearest mark that is out at sea. A quick look first (12 bearings,
+  // 3 km) for all of them at once, then the full look for those that might be.
+  const k = 6, nd = 12;
+  const q = [];
+  for (const i of cand) for (let d = 0; d < nd; d++) for (let j = 0; j < k; j++) q.push(ll(ray(marks[i].lat, marks[i].lon, d * 30, (j + 1) * 500)));
+  const qv = q.length ? await bathy.sample(q) : [];
+  const quick = new Map();
+  cand.forEach((i, c) => {
+    let free = 0;
+    for (let d = 0; d < nd; d++) if (qv.slice((c * nd + d) * k, (c * nd + d + 1) * k).every((v) => wet(zOf(v)))) free++;
+    quick.set(i, free);
+  });
+  let ent = null, heading = null;
+  for (const i of cand.filter((i) => quick.get(i) >= 3).slice(0, 15)) {
+    const free = await seaDirs(marks[i].lat, marks[i].lon);
+    if (free.length >= 12) {
+      ent = marks[i];
+      const sx = free.reduce((a, d) => a + Math.sin(d * RAD), 0), sy = free.reduce((a, d) => a + Math.cos(d * RAD), 0);
+      heading = seawardAz != null ? seawardAz : ((Math.atan2(sx, sy) / RAD) % 360 + 360) % 360;
+      break;
+    }
+  }
+  if (!ent) return null;
+  // 2. follow the buoys out
+  const seen = new Set(marks.map(markKey));
+  const centres = [[lat, lon]];
+  let cur = ent;
+  const visited = new Set([markKey(ent)]);
+  for (let step = 0; step < 300; step++) {
+    if (more && centres.every((c) => Math.hypot(...toLocal(c[0], c[1], cur.lat, cur.lon)) > MARK_RADIUS - 2 * MARK_HOP)) {
+      centres.push([cur.lat, cur.lon]);
+      for (const m of await more(cur.lat, cur.lon)) if (!seen.has(markKey(m))) { seen.add(markKey(m)); marks.push(m); }
+    }
+    let best = null;
+    for (const m of marks) {
+      if (visited.has(markKey(m))) continue;
+      const [e, n] = toLocal(cur.lat, cur.lon, m.lat, m.lon);
+      const d = Math.hypot(e, n);
+      if (d < 100 || d > (m.kind === 'safe' ? 1.6 : 1) * MARK_HOP) continue;
+      const brg = ((Math.atan2(e, n) / RAD) % 360 + 360) % 360;
+      const off = turn(brg, heading);
+      if (off > 45) continue;
+      const ahead = d * Math.cos(off * RAD);
+      if (!best || ahead > best[0]) best = [ahead, m, brg];
+    }
+    if (!best) break;
+    cur = best[1];
+    visited.add(markKey(cur));
+    heading = best[2];
+    if (Math.hypot(...toLocal(lat, lon, cur.lat, cur.lon)) > MARK_REACH) break;
+  }
+  if (cur !== ent) {
+    const v = (await bathy.sample([[cur.lon, cur.lat]]))[0];
+    cur.depth = v && v.z < 0 ? -v.z : 0;
+  }
+  return [cur, ent, marks];
 }
 
-// Whether a mark is out at sea: open water for `reach` m over at least a third of the compass
-// (a mark in a lagoon or river sees land almost all round).
-async function atSea(lat, lon, reach = 5000, step = 250) {
+// The bearings (every 10 deg) with open water for `reach` m from the point. A mark out at sea
+// has open water over at least a third of the compass; one in a lagoon or river sees land
+// almost all round.
+async function seaDirs(lat, lon, reach = 5000, step = 250) {
   const k = Math.trunc(reach / step);
   const q = [];
   for (let d = 0; d < 36; d++) for (let j = 0; j < k; j++) q.push(ll(ray(lat, lon, d * 10, (j + 1) * step)));
   const vals = await bathy.sample(q);
-  let free = 0;
-  for (let d = 0; d < 36; d++) if (vals.slice(d * k, (d + 1) * k).every((v) => wet(zOf(v)))) free++;
-  return free >= 12;
+  const out = [];
+  for (let d = 0; d < 36; d++) if (vals.slice(d * k, (d + 1) * k).every((v) => wet(zOf(v)))) out.push(d * 10);
+  return out;
 }
 
 // a small binary heap of [cost, index]
@@ -367,16 +431,17 @@ export async function findInlet(lat, lon, seawardAz = null, coarse = false, prog
   [lat, lon] = await snapToWater(lat, lon);
   if (!coarse) {
     progress("Looking up the channel's buoys on NOAA's charts…");
-    let mk = null, marks = [];
+    let found = null;
     try {
-      marks = await chartMarks(lat, lon);
-      mk = marks.length ? await outerMarker(lat, lon, marks, seawardAz) : null;
-    } catch (e) { mk = null; }
-    if (mk) {
+      const marks = await chartMarks(lat, lon);
+      found = marks.length ? await outerMarker(lat, lon, marks, seawardAz, (a, b) => chartMarks(a, b)) : null;
+    } catch (e) { found = null; }
+    if (found) {
+      const [mk, ent, marks] = found;
       progress(`Following the channel out to ${mk.name}…`);
-      const route = await waterRoute(lat, lon, mk, marks);
+      const route = await routeVia(lat, lon, ent, mk, marks);
       if (route) {
-        const inl = await routedInlet(lat, lon, route, mk, progress);
+        const inl = await routedInlet(lat, lon, route, mk, ent, progress);
         if (inl) return inl;
       }
     }
@@ -384,32 +449,79 @@ export async function findInlet(lat, lon, seawardAz = null, coarse = false, prog
   return straightInlet(lat, lon, seawardAz, coarse, progress);
 }
 
-async function routedInlet(lat, lon, route, mk, progress) {
+// The way from the point to the channel's entrance mark, then on out to the outer marker: two
+// legs, so the narrow part inside gets a fine grid even when the channel runs far out.
+async function routeVia(lat, lon, ent, mk, marks) {
+  const [e, n] = toLocal(lat, lon, ent.lat, ent.lon);
+  const leg1 = Math.hypot(e, n) > 50 ? await waterRoute(lat, lon, ent, marks) : [[0, 0], [e, n]];
+  if (!leg1) return null;
+  if (mk === ent) return leg1;
+  const leg2 = await waterRoute(ent.lat, ent.lon, mk, marks);
+  if (!leg2) return null;
+  return leg1.concat(leg2.slice(1).map(([a, b]) => [e + a, n + b]));
+}
+
+// The inlet along a route from the point, past the channel's entrance mark (where it meets
+// open water), to the outer marker.
+async function routedInlet(lat, lon, route, mk, ent, progress) {
   progress('Reading the channel and the bar…');
   const pts = resample(route, ALONG_STEP);
   const n = pts.length;
   const sMk = (n - 1) * ALONG_STEP;
   const heads = pts.map((_, i) => heading(pts[Math.max(0, i - 4)], pts[Math.min(n - 1, i + 4)]));
   const outAz = heading(pts[Math.max(0, n - 1 - Math.trunc(500 / ALONG_STEP))], pts[n - 1]);
+  const [ee, en] = toLocal(lat, lon, ent.lat, ent.lon);
+  let iEnt = 0;
+  pts.forEach((p, i) => { if (Math.hypot(p[0] - ee, p[1] - en) < Math.hypot(pts[iEnt][0] - ee, pts[iEnt][1] - en)) iEnt = i; });
+  // Cross-sections from the point to 2 km past the entrance, wide enough for the wider of the
+  // channel at the point and the mouth at the entrance; beyond, open sea along the way.
+  const iEnd = Math.min(n - 1, iEnt + Math.trunc(2000 / ALONG_STEP));
   const acr = await across(lat, lon, heads[0], false);
-  let sec = null, closed = [], latHalf = 0;
-  for (const lh of [Math.max(LAT_HALF, Math.min(4000, 0.8 * acr)), 2000, 4000]) {
-    latHalf = lh;
-    sec = await sections(lat, lon, pts, heads, lh, 0, Math.min(100, lh));
-    [sec.zs, sec.pos] = await nearRoute(lat, lon, pts, sec.zs, sec.pos);
-    closed = [];
-    for (let i = 0; i < n; i++) if (sec.widths[i] && sec.areas[i] > 0) closed.push(i);
-    if (closed.length) break;
+  const acrEnt = await across(ent.lat, ent.lon, heads[iEnt], false);
+  const latHalf = Math.max(LAT_HALF, Math.min(4000, 0.8 * Math.max(acr, acrEnt)));
+  const near = pts.slice(0, iEnd + 1);
+  const sec = await sections(lat, lon, near, heads.slice(0, iEnd + 1), latHalf, 0, Math.min(100, latHalf));
+  // the route already keeps to the channel: the deepest line must not wander off it
+  let [zs, pos] = await nearRoute(lat, lon, near, sec.zs, sec.pos);
+  const widths = sec.widths.slice(), areas = sec.areas.slice();
+  zs = zs.slice(); pos = pos.slice();
+  if (iEnd < n - 1) {
+    // out at sea: the deepest water within 100 m either side of the way (the dredged channel)
+    const offs = [-100, -50, 0, 50, 100];
+    const q = [];
+    for (let i = iEnd + 1; i < n; i++) {
+      const [lx, ly] = unit(heads[i] + 90);
+      for (const o of offs) q.push(offset(lat, lon, pts[i][0] + lx * o, pts[i][1] + ly * o));
+    }
+    const rv = await bathy.sample(q.map(ll));
+    for (let j = 0; j < n - iEnd - 1; j++) {
+      let best = null;
+      offs.forEach((_, k) => {
+        const v = rv[j * offs.length + k];
+        if (v && (!best || v.z < best[0])) best = [v.z, q[j * offs.length + k]];
+      });
+      zs.push(best ? best[0] : zs[zs.length - 1]);
+      widths.push(null); areas.push(null);
+      pos.push(best ? best[1] : q[j * offs.length + 2]);
+    }
   }
-  if (!closed.length) return null;
-  let { zs, widths, areas, pos } = sec;
-  // the throat: the narrowest of the closed sections nearest the sea (the inlet's mouth)
-  const sLast = Math.max(...closed) * ALONG_STEP;
-  const cand = closed.filter((i) => i * ALONG_STEP >= sLast - 1500);
-  const it = cand.reduce((a, b) => ((widths[b] < widths[a] || (widths[b] === widths[a] && b > a)) ? b : a));
+  // the throat: the narrowest closed section at the sea end of the inlet (up to 1 km past the
+  // entrance mark), not some creek on the way; with none (the mouth too wide, or its jetties
+  // under water in the survey), the entrance itself, as wide as the water there
+  const closed = [];
+  for (let i = 0; i < Math.min(n, iEnt + 41); i++) if (widths[i] && areas[i] > 0) closed.push(i);
+  let it;
+  if (closed.length) {
+    const sLast = Math.max(...closed) * ALONG_STEP;
+    const cand = closed.filter((i) => i * ALONG_STEP >= sLast - 1500);
+    it = cand.reduce((a, b) => ((widths[b] < widths[a] || (widths[b] === widths[a] && b > a)) ? b : a));
+  } else {
+    it = iEnt;
+    widths[it] = acrEnt;
+    areas[it] = 0.6 * acrEnt * Math.max(-zs[it], 1);
+  }
   const s0 = it * ALONG_STEP;
   const xs = pts.map((_, i) => i * ALONG_STEP - s0);
-  zs = zs.slice(); widths = widths.slice(); areas = areas.slice(); pos = pos.slice();
   // on out to sea past the marker, straight, where the forecast's waves are started
   const [e, nn] = pts[n - 1];
   const [ux, uy] = unit(outAz);
