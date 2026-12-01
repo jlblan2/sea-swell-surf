@@ -77,6 +77,22 @@
   <!-- ============ SETTINGS ============ -->
   <section class="tab" id="tab-settings">
     <div class="card">
+      <h2>Location type</h2>
+      <div class="seg" id="kindSeg">
+        <button type="button" class="seg-btn" data-v="beach">Beach</button>
+        <button type="button" class="seg-btn" data-v="estuary">Estuary</button>
+      </div>
+      <p class="hint"><b>Beach</b>: surf on an open beach; tap right on the water's edge. <b>Estuary</b>: an inlet, river mouth or harbour bar, for boats entering from sea and leaving from inland. Tap in the channel where your trip starts or ends (a marina, a dock or the inlet itself): the app finds the channel's outer marker (sea buoy) on NOAA's charts, follows the channel out to it and forecasts that stretch. With no buoys on the charts it takes the channel as straight through your point (then tap the inlet at its narrowest).</p>
+    </div>
+    <div class="card" id="inletCard">
+      <h2>Inlet</h2>
+      <label class="field"><span>Boat draft (ft)</span><input id="draft_ft" type="number" min="0.5" step="0.5" inputmode="decimal"></label>
+      <label class="field"><span>Typical strongest current in the inlet (kn)</span><input id="peak_kn" type="number" min="0.1" step="0.1" inputmode="decimal"></label>
+      <label class="field"><span>Slack water comes after high / low water by (min)</span><input id="lag_min" type="number" min="0" step="5" inputmode="decimal"></label>
+      <p class="hint">The current is estimated from the forecast tide: an ebb running out against the swell shortens and steepens the waves and can make the bar break right across; a flood smooths them. Take the strongest current and the slack delay from NOAA tidal current predictions or local knowledge (about 2 kn and 60 min suit many natural inlets). River flow is not included.
+      <b>NO-GO</b> and <b>CAUTION</b> also count the water under the keel over the bar, the current against your speed, and wind chop inside.</p>
+    </div>
+    <div class="card" id="modeCard">
       <h2>Use the forecast for</h2>
       <div class="seg" id="modeSeg">
         <button type="button" class="seg-btn" data-v="boat">Boating</button>
@@ -109,15 +125,15 @@
       </div>
     </div>
     <div class="card">
-      <h2>Offshore bearing</h2>
+      <h2 id="azTitle">Offshore bearing</h2>
       <label class="field"><span>Direction straight out to sea, degrees true (blank = found automatically)</span><input id="offshore_az" type="number" min="0" max="360" step="1" inputmode="decimal" placeholder="auto"></label>
-      <p class="hint">Set it by hand near inlets, piers and bays where the automatic direction is wrong, then press Forecast again.</p>
+      <p class="hint">Set it by hand near inlets, piers and bays where the automatic direction is wrong, then press Forecast again. In Estuary mode: the direction down the channel out to sea; only chart buoys out that way are used.</p>
       <button type="button" id="reloadBtn" class="big-btn">Forecast this beach again</button>
     </div>
     <div class="card">
       <h2>About</h2>
-      <p class="hint">Sea-Swell-Surf forecasts the sea, swell and surf on a beach for boats going out through and coming in through the surf, and for surfers.
-      Seabed: NOAA NCEI (CUDEM / ETOPO 2022). Sea, swell, wind, weather, tide and currents: Open-Meteo.com (CC BY 4.0). Imagery: Esri, Maxar, Earthstar Geographics.
+      <p class="hint">Sea-Swell-Surf forecasts the sea, swell and surf on a beach for boats going out through and coming in through the surf, and for surfers; or, in Estuary mode, an inlet's bar for boats entering and leaving.
+      Seabed: NOAA NCEI (CUDEM / ETOPO 2022). Channel buoys: NOAA ENC Direct. Sea, swell, wind, weather, tide and currents: Open-Meteo.com (CC BY 4.0). Imagery: Esri, Maxar, Earthstar Geographics.
       Sandbars move with every storm, and the surf model treats the seabed as straight along the beach: always look at the surf yourself before committing.</p>
       <p class="hint" id="version"></p>
       <a class="small-btn manual-link" href="Sea-Swell-Surf%20Users%20Manual.pdf" target="_blank" rel="noopener">User&rsquo;s manual (PDF)</a>
@@ -127,12 +143,12 @@
   </section>
 </main>
 
-<div id="status" class="status">Tap a beach on the map, or search for a place.</div>
+<div id="status" class="status">Tap a beach (or an inlet's channel) on the map, or search for a place.</div>
 
 <nav class="tabbar">
   <button data-tab="map" class="active"><span>&#128506;</span>Map</button>
   <button data-tab="hours"><span>&#9776;</span>Hours</button>
-  <button data-tab="profile"><span>&#8779;</span>Profile</button>
+  <button data-tab="profile"><span>&#8779;</span><b id="profileTabName">Profile</b></button>
   <button data-tab="report"><span>&#9873;</span><b id="reportTabName">Guidance</b></button>
   <button data-tab="settings"><span>&#9881;</span>Settings</button>
 </nav>

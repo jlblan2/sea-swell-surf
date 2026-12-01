@@ -1,4 +1,4 @@
-const CACHE = 'sss-v5';
+const CACHE = 'sss-v6';
 const TILES = 'ssstiles';     // map pictures seen before, so the map works offshore
 const ASSETS = [
   './',
@@ -16,6 +16,7 @@ const ASSETS = [
   './js/guidance.js',
   './js/mapview.js',
   './js/profile.js',
+  './js/estuary.js',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './icons/icon-192.png',

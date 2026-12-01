@@ -343,11 +343,12 @@ for line in [
     "8.  The surf profile and the tide",
     "9.  Boat guidance",
     "10. Surfing",
-    "11. Settings",
-    "12. Using it offshore with no signal",
-    "13. Reading the surf: terms used in the app",
-    "14. Where the data comes from, and limits",
-    "15. Troubleshooting",
+    "11. Estuaries: crossing an inlet\u2019s bar",
+    "12. Settings",
+    "13. Using it offshore with no signal",
+    "14. Reading the surf: terms used in the app",
+    "15. Where the data comes from, and limits",
+    "16. Troubleshooting",
 ]:
     para(line, after=2)
 
@@ -404,7 +405,7 @@ table(["Part", "What it is for"], [
     ["Hour bar", "The hour you are looking at, colored by its status. The arrows step one hour; "
                  "the slider moves through the week (section 4)."],
     ["Main area", "The tab you have open: Map, Hours, Profile, Guidance (or Surf report) or "
-                  "Settings."],
+                  "Settings. In Estuary mode Profile and Guidance become Channel and Bar."],
     ["Bar under the map", "Colour picks what the map is coloured by (section 6). Seabed shows "
                           "the seabed from offshore to the beach under the map (section 8). "
                           "Beach info shows where the beach is and which survey it uses."],
@@ -541,7 +542,7 @@ para("One row per hour for 7 days. Tap a row to pick that hour. The Time column 
      "while you scroll sideways.")
 table(["Column", "Meaning"], [
     ["Time", "Local time at the beach."],
-    ["Status", "NO-GO, CAUTION, GO or NO SURF, against your Settings (section 11). With Surfing "
+    ["Status", "NO-GO, CAUTION, GO or NO SURF, against your Settings (section 12). With Surfing "
                "selected this column is called Surf and gives the surf rating (section 10)."],
     ["Sea", "Significant wave height of the whole sea offshore: the average of the highest third "
             "of the waves, about what an experienced eye reports."],
@@ -549,7 +550,7 @@ table(["Column", "Meaning"], [
     ["Breakers", "Significant height of the breakers at the worst break line."],
     ["Set waves", "The bigger waves of a set breaking there (the average of the highest 1 in 10). "
                   "Plan on these."],
-    ["Type", "Spilling, plunging or surging (collapsing/surging) (section 13)."],
+    ["Type", "Spilling, plunging or surging (collapsing/surging) (section 14)."],
     ["Lines", "Number of separate lines of breakers."],
     ["Surf zone", "Distance from the water’s edge to the outermost break line."],
     ["Longshore", "The strongest longshore current and the way it sets. A dash: under 0.1 kn."],
@@ -557,7 +558,7 @@ table(["Column", "Meaning"], [
                 "offshore, “cro” cross-shore."],
     ["Tide ft", "Sea level above or below mean sea level, and rise, fall or slack."],
     ["Water", "Water temperature in °F and °C."],
-    ["Rip risk", "Low, Moderate or High: how likely rip currents are (section 13)."],
+    ["Rip risk", "Low, Moderate or High: how likely rip currents are (section 14)."],
 ], [1.3, 5.2])
 
 # ── 8 ────────────────────────────────────────────────────────────────────────
@@ -676,11 +677,89 @@ warning("Check the beach flags and the National Weather Service surf zone foreca
 page_break()
 
 # ── 11 ───────────────────────────────────────────────────────────────────────
-h1("11.  Settings")
+h1("11.  Estuaries: crossing an inlet\u2019s bar")
+para("Inlets, river mouths and harbor entrances are where many small boats get into trouble. The "
+     "tide runs in and out through a narrow gap, and the ebb running out meets the swell coming in "
+     "on the shallow bar outside: it shortens the waves, so they get higher and steeper, and on a "
+     "strong ebb they break right across the channel. Estuary mode forecasts this, hour by hour, "
+     "for boats entering from sea and boats leaving from inland.")
+steps([
+    ("In Settings choose Location type: Estuary, ", "and set your boat\u2019s draft, the inlet\u2019s "
+     "typical strongest current and the slack delay if you know them (below)."),
+    ("Tap in the channel where your trip starts or ends: ", "your marina, a dock, or the inlet "
+     "itself. The forecast covers the channel from the outer marker in to that point."),
+    ("The app finds the channel\u2019s outer marker ", "(the sea buoy) on NOAA\u2019s electronic "
+     "charts: a safe water buoy if the channel has one, otherwise its channel buoy furthest out in "
+     "open water. It follows the channel through the water from your point out to the marker, "
+     "round its bends, and reads the seabed along the way: the throat (the narrowest part of the "
+     "inlet\u2019s mouth), the bar (the shallowest water seaward of the throat) and the shallowest "
+     "water inside."),
+    ("Where the charts show no channel buoys ", "(or there is no connection to the charts), the "
+     "channel is taken as a straight line through your point, from 1 km or more past the bar. "
+     "Tap the inlet at its narrowest point between the banks or jetties for this."),
+])
+phones([("est-map", "Ponce de Leon Inlet from a point by Inlet Harbor: the channel out to the "
+                    "outer marker (green), the throat (red) and the bar (orange)."),
+        ("est-hours", "The hourly table: Entering and Leaving.")])
+table(["Column", "What it shows"], [
+    ["Entering / Leaving", "GO, CAUTION or NO-GO for a boat coming in from sea and for one going "
+                           "out from inland."],
+    ["Bar waves", "Wave height over the bar with the current; \u201cbreaking\u201d when the ebb "
+                  "stops the waves before they reach it."],
+    ["Breakers, Set waves", "Where waves break on the crossing: their height and the bigger sets."],
+    ["Steeper", "How much steeper the seas are at their steepest than at slack water: positive on "
+                "the ebb, negative on the flood; \u201cblocked\u201d when the ebb stops the waves."],
+    ["Current", "The tidal current over the bar, flood (running in) or ebb (running out)."],
+    ["Bar depth", "Water over the bar now, with the tide."],
+], [1.7, 4.8])
+phones([("est-channel", "The Channel tab: the seabed from the outer marker (left) to your "
+                        "point (right), the waves, and the current in purple."),
+        ("est-bar", "The Bar tab: guidance for this hour.")])
+bullets([
+    ("The Channel tab ", "shows distances along the channel from the throat. Light red marked "
+     "\u201csome waves breaking\u201d is where a few waves break now and then on the current; "
+     "\u201cwaves blocked by the ebb\u201d marks a tide rip. The tide chart also shows the "
+     "current in the throat: flood above the dotted line, ebb below."),
+    ("The Bar tab ", "names the outer marker, then gives the throat and bar, the water over the "
+     "bar and inside, the current and the next slack waters, the waves compared with slack water, "
+     "the steepest seas and any breakers, the water under your keel, wind chop inside, and for "
+     "each direction the status, your speed over the ground, how to cross and the best times in "
+     "the next 3 days (the gentlest of them, on the flood and slack, when most hours are GO)."),
+])
+h2("How the status is decided at an inlet")
+table(["Status", "When"], [
+    ["NO-GO", "Breaking set waves above your limit, a third of the boat\u2019s length or more, or "
+              "plunging breakers a quarter of its length; less than 1 ft under the keel over the "
+              "bar (or at the shallowest spot inside) in the trough of a set wave; or a current "
+              "about as fast as your boat."],
+    ["CAUTION", "Breaking set waves near your limit or a fifth of the boat\u2019s length; some "
+                "waves breaking on the current; the ebb stopping the waves (a tide rip); seas a "
+                "quarter steeper than at slack; less than 2 ft under the keel; wind of 15 kn or "
+                "more against the ebb; following breakers on a strong flood; wind chop inside."],
+    ["GO", "None of these."],
+], [1.1, 5.4], fills=["F8D0CC", "FFF1C2", "D9F2E3"])
+h2("The tidal current")
+para("The app has no current meter in the inlet. It estimates the current from the forecast tide "
+     "outside: the bay fills on the rising tide and empties on the falling tide, a little late. "
+     "Two settings tune it: the typical strongest current in the inlet (NOAA Tidal Current "
+     "Predictions give it for most US inlets; about 2 kn is usual for natural inlets) and how long "
+     "after high and low water the current turns (60 minutes suits many inlets). River flow, storm "
+     "surge and wind set-up are not included.")
+phone("est-settings", "Settings in Estuary mode.", width=2.5)
+warning("The current is an estimate and the thresholds are the developer\u2019s judgment. Check "
+        "NOAA tidal current predictions, bar observations and any rough bar advisory, and look at "
+        "the bar yourself before crossing.")
+
+page_break()
+
+# ── 12 ───────────────────────────────────────────────────────────────────────
+h1("12.  Settings")
 phones([("settings", "Settings: boating."),
         ("surf-settings", "Settings: surfing.")])
 table(["Setting", "What to enter"], [
-    ["Use the forecast for", "Boating or Surfing."],
+    ["Location type", "Beach (sections 3 to 10) or Estuary: an inlet, river mouth or harbor "
+                      "bar (section 11)."],
+    ["Use the forecast for", "Boating or Surfing (Beach only)."],
     ["Boat length (ft)", "Length overall. Breakers are dangerous in proportion to it."],
     ["Speed you hold through the surf (kn)", "The speed you can keep in the surf zone. It sets "
                                              "the transit time and how many waves you meet."],
@@ -689,7 +768,9 @@ table(["Setting", "What to enter"], [
     ["Units", "Feet, knots and yards, or metres and metres per second."],
     ["Offshore bearing", "Leave blank for automatic. Near inlets, piers and bays type the "
                          "direction straight out to sea in degrees true, then tap Forecast this "
-                         "beach again."],
+                         "beach again. In Estuary mode: the direction down the channel out to "
+                         "sea; only chart buoys out that way are used."],
+    ["Boat draft, strongest current, slack delay", "Estuary only (section 11)."],
 ], [2.3, 4.2])
 para("Changes take effect at once; nothing is downloaded again. Further down, About has the data "
      "credits, the version, the user’s manual, the Disclaimer button and “Clear "
@@ -698,8 +779,8 @@ phone("settings-2", "The bottom of Settings.", width=2.5)
 
 page_break()
 
-# ── 12 ───────────────────────────────────────────────────────────────────────
-h1("12.  Using it offshore with no signal")
+# ── 13 ───────────────────────────────────────────────────────────────────────
+h1("13.  Using it offshore with no signal")
 bullets([
     ("The app itself ", "opens with no signal once it has been opened online after installing."),
     ("Forecasts: ", "with no connection the app shows the last forecast it downloaded for a beach, "
@@ -716,8 +797,8 @@ bullets([
 note("Offline, the forecast is as old as its download: it gives no warning of new weather. Check "
      "for updates whenever you have a signal.")
 
-# ── 13 ───────────────────────────────────────────────────────────────────────
-h1("13.  Reading the surf: terms used in the app")
+# ── 14 ───────────────────────────────────────────────────────────────────────
+h1("14.  Reading the surf: terms used in the app")
 table(["Term", "Meaning"], [
     ["Swell", "Waves made by distant wind: long, regular and fast, carrying a lot of energy to "
               "the surf. A 12-second swell breaks much bigger than an 8-second swell of the same "
@@ -746,8 +827,8 @@ table(["Term", "Meaning"], [
 
 page_break()
 
-# ── 14 ───────────────────────────────────────────────────────────────────────
-h1("14.  Where the data comes from, and limits")
+# ── 15 ───────────────────────────────────────────────────────────────────────
+h1("15.  Where the data comes from, and limits")
 table(["Data", "Source"], [
     ["Seabed and beach", "NOAA National Centers for Environmental Information. US coasts: CUDEM, "
                          "about 3 m cells, from lidar and surveys. Elsewhere: ETOPO 2022, about "
@@ -758,6 +839,8 @@ table(["Data", "Source"], [
     ["Wind, visibility, rain, cloud, air temperature", "Open-Meteo weather forecast. CC BY 4.0."],
     ["Place search", "Open-Meteo geocoding."],
     ["Map", "Esri World Imagery (Esri, Maxar, Earthstar Geographics)."],
+    ["Channel buoys (Estuary)", "NOAA ENC Direct: buoys and beacons from the electronic "
+                                "navigational charts."],
 ], [2.2, 4.3])
 para("The app follows each wave train from the forecast point in to the beach over the surveyed "
      "seabed: it bends toward the beach, grows in shallow water, and breaks by a standard random-"
@@ -769,19 +852,24 @@ bullets([
     ("Sandbars move ", "with every storm; the survey may be years old."),
     ("The seabed is treated as straight along the beach ", "at each profile. Headlands, reefs, "
      "jetties, piers and inlets bend and block waves in ways the app does not capture."),
-    ("Inlet and tidal currents ", "and rip currents are not modeled."),
+    ("Tidal currents ", "are modeled only in Estuary mode, as an estimate from the tide; rip "
+     "currents are not modeled. In a channel the waves are taken to travel along it, round its "
+     "bends without losing height."),
     ("The forecast is a model ", "and can be wrong; local storms are not in it."),
     ("Thresholds and the surf rating ", "are the developer’s judgment, not calibrated rules."),
 ])
 
-# ── 15 ───────────────────────────────────────────────────────────────────────
-h1("15.  Troubleshooting")
+# ── 16 ───────────────────────────────────────────────────────────────────────
+h1("16.  Troubleshooting")
 table(["Problem", "What to do"], [
     ["“No shoreline found near this point”", "Zoom in and tap right on the water’s "
                                                       "edge, not on the land or out at sea."],
     ["“No wave forecast for this location”", "The wave models do not cover that water "
                                                       "(some lakes, rivers and enclosed bays)."],
     ["The beach faces the wrong way", "Set the offshore bearing in Settings and forecast again."],
+    ["\u201cThis doesn\u2019t look like an inlet\u201d, or the wrong outer marker",
+     "Tap in the channel itself. Set the seaward bearing in Settings so only chart buoys out "
+     "that way are used, and forecast again."],
     ["The first forecast takes a long time", "It is downloading the seabed survey: up to about "
                                              "40 seconds on a slow connection. Later it is quick."],
     ["A map color says it is not available", "The forecast service may be busy (try again in a "

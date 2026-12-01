@@ -2,8 +2,10 @@
 
 Phone version (installable web app / PWA) of the Sea-Swell-Surf Windows app. It forecasts
 the sea, swell and surf on any beach, hour by hour for 7 days, for boats going out through
-and coming in through the surf, and for surfers. Runs on iPhone and Android; see
-INSTALL.txt.
+and coming in through the surf, and for surfers. In Estuary mode (Settings > Location type)
+it forecasts an inlet's bar instead, for boats entering from sea and leaving from inland, along
+the channel from its outer marker (sea buoy) in to the point tapped. Runs on iPhone and
+Android; see INSTALL.txt.
 
 Live at https://jlblan2.github.io/sea-swell-surf/
 
@@ -18,6 +20,7 @@ The model is a line-for-line JavaScript port of the Windows app's Python code in
 | bathy.py        | js/bathy.js      | NOAA seabed data, finding the beach, profiles     |
 | marine.py       | js/marine.js     | Open-Meteo forecasts and the map grids            |
 | surfcast.py     | js/surfcast.js   | runs the model for every hour                     |
+| estuary.py      | js/estuary.js    | inlets: chart buoys, the channel route, bar, tidal current |
 | guidance.py     | js/guidance.js   | status, surf rating, report text                  |
 | netio.py        | js/net.js        | downloads and offline cache                       |
 | sea_swell_surf.py | js/app.js, js/mapview.js, js/profile.js | the screens   |
@@ -32,6 +35,7 @@ make the same change here, rerun `make_ref.py` and open `tests.html`: everything
 - Sea, swell, tide, currents, water temperature: Open-Meteo Marine (CC BY 4.0)
 - Wind, visibility, rain, cloud, air temperature: Open-Meteo Forecast (CC BY 4.0)
 - Map: Esri World Imagery tiles
+- Channel buoys (Estuary mode): NOAA ENC Direct (`encdirect.noaa.gov`), buoy and beacon layers
 
 The map colour grids (81 points each) are fetched in the background after the forecast is
 shown: Open-Meteo counts each point against its free limits and slows down busy callers.

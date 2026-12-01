@@ -19,6 +19,8 @@
 <script type="module">
 import * as sm from './js/surfmodel.js';
 import * as gd from './js/guidance.js';
+import * as es from './js/estuary.js';
+import * as sc from './js/surfcast.js';
 
 const out = document.getElementById('out');
 let pass = 0, fail = 0;
@@ -96,6 +98,76 @@ for (const p of ref.profiles) {
     if (!close(v, hs, 1e-6)) { ok = false; why.push(`Hs at ${x} m ${v} vs ${hs}`); }
   }
   check(`profile: ${p.name} (${ms} ms)`, ok, why.join('; '));
+}
+
+// ---------------------------------------------------------------- Estuary mode
+{
+  const E = ref.estuary;
+  for (const [T, h, U, r] of E.waveOnCurrent) {
+    const v = sm.waveOnCurrent(T, h, U);
+    const ok = r === null ? v === null : v !== null && close(v[0], r[0], 1e-7) && close(v[1], r[1], 1e-7) && close(v[2], r[2], 1e-7);
+    check(`waveOnCurrent T=${T} h=${h} U=${U}`, ok, `${JSON.stringify(v)} vs ${JSON.stringify(r)}`);
+  }
+  for (const [T, h, U, r] of E.currentFactor) {
+    const v = sm.currentFactor(T, h, U);
+    check(`currentFactor T=${T} h=${h} U=${U}`, close(v[0], r[0], 1e-7) && close(v[1], r[1], 1e-7), `${v} vs ${r}`);
+  }
+  for (const p of E.channels) {
+    const r = sm.runChannel(p.xs, p.zs, 0, p.inc, p.xs.map(() => p.U), p.widths, null, 1000);
+    const o = p.out, why = [];
+    let ok = r.lines.length === o.lines.length;
+    if (!ok) why.push(`${r.lines.length} lines vs ${o.lines.length}`);
+    r.lines.forEach((l, j) => {
+      const e = o.lines[j];
+      if (e && !(close(l.xOut, e.xOut) && close(l.xIn, e.xIn) && close(l.hb, e.hb, 1e-6) && l.kind === e.kind)) {
+        ok = false; why.push(`line ${j + 1}: ${l.xOut}/${l.xIn} ${l.hb} vs ${e.xOut}/${e.xIn} ${e.hb}`);
+      }
+    });
+    for (const [k, v] of [['setBreakX', r.setBreakX], ['blockedX', r.blockedX]]) if (!close(v, o[k], 1e-6)) { ok = false; why.push(`${k} ${v} vs ${o[k]}`); }
+    for (const key of ['hsAt', 'qbAt']) {
+      for (const [x, e] of Object.entries(o[key])) {
+        const pt = r.points.find((q) => q.x === Number(x));
+        const v = pt ? pt[key === 'hsAt' ? 'hs' : 'qb'] : null;
+        if (!close(v, e, 1e-6)) { ok = false; why.push(`${key} ${x} m ${v} vs ${e}`); }
+      }
+    }
+    check(`channel: ${p.name}`, ok, why.join('; '));
+  }
+  const tc = es.throatCurrents(E.throatCurrents.levels, E.throatCurrents.peak, E.throatCurrents.lag);
+  check('throatCurrents', tc.every((v, i) => close(v, E.throatCurrents.out[i], 1e-9)));
+  for (const [w, f, d, r] of E.fetchWaves) {
+    const v = es.fetchWaves(w, f, d);
+    check(`fetchWaves ${w} m/s ${f} m ${d} m`, close(v[0], r[0], 1e-9) && close(v[1], r[1], 1e-9), `${v} vs ${r}`);
+  }
+  const rs = es.resample(E.resample.path, 25);
+  check('resample', rs.length === E.resample.out.length && rs.every((p, i) => close(p[0], E.resample.out[i][0], 1e-9) && close(p[1], E.resample.out[i][1], 1e-9)));
+
+  // a synthetic inlet with a forecast, through the whole bar guidance
+  const inl = { ...E.inlet, fetch: Object.fromEntries(Object.entries(E.inlet.fetch).map(([k, v]) => [Number(k), v])), endX: null };
+  const cc = es.channelCurrent(inl, E.channelCurrent.v0, E.channelCurrent.wl);
+  check('channelCurrent', cc.every((v, i) => close(v, E.channelCurrent.out[i], 1e-9)));
+  const ser = E.forecast.series;
+  const fc = { times: E.forecast.times, utcOffset: E.forecast.utcOffset, get: (n, i) => (ser[n] ? ser[n][i] : null) };
+  const beach = {
+    shore: { lat: inl.lat, lon: inl.lon, offshoreAz: 90, coarse: false, note: '' },
+    transects: [{ xs: inl.xs.slice(), zs: inl.zs.slice(), lat: inl.lat, lon: inl.lon, offsetM: 0 }],
+    forecast: fc, hModel: 20, inlet: inl, v0: [],
+  };
+  beach.trims = [sc.inletTrim(inl, 20)];
+  check('inletTrim and the forecast end', beach.trims[0] === E.trim && close(inl.endX, E.endX), `${beach.trims[0]} ${inl.endX}`);
+  const st = E.settings;
+  sc.tidalCurrents(beach, st.peak_kn, st.lag_min);
+  const hrs = fc.times.map((_, i) => sc.runHour(beach, i));
+  const reps = hrs.map((_, k) => gd.barReport(beach, hrs, k, st));
+  const got = reps.map((r) => [r.statusIn, r.statusOut]);
+  check('bar statuses, every hour', JSON.stringify(got) === JSON.stringify(E.statuses),
+    got.map((g, i) => (g.join('/') === E.statuses[i].join('/') ? '' : `${i}: ${g} vs ${E.statuses[i]}`)).filter(Boolean).join('; '));
+  for (const b of E.bar) {
+    const text = gd.barText(beach, reps[b.k], st, gd.barWindows(beach, hrs, reps, b.k, 'in'), gd.barWindows(beach, hrs, reps, b.k, 'out'));
+    const diff = text.map((t, i) => (t === b.text[i] ? null : `[${i}] ${t} ||| ${b.text[i]}`)).filter(Boolean);
+    if (text.length !== b.text.length) diff.push(`${text.length} lines vs ${b.text.length}`);
+    check(`bar guidance text, hour ${b.k} (${b.statusIn}/${b.statusOut})`, !diff.length, diff.join(' ## '));
+  }
 }
 
 document.getElementById('summary').textContent = `${pass} passed, ${fail} failed`;

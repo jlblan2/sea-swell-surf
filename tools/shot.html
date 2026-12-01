@@ -10,14 +10,17 @@
 <script>
 const scene = new URLSearchParams(location.search).get('scene') || 'map';
 const BEACH = { lat: 29.03, lon: -80.893 };          // New Smyrna Beach, Florida
+const INLET = { lat: 29.0850, lon: -80.9355 };       // by Inlet Harbor, inside Ponce de Leon Inlet
+const inlet = scene.startsWith('est-');
 const keep = ['sss.layer'];
 for (const k of Object.keys(localStorage)) if (!keep.includes(k)) localStorage.removeItem(k);
 if (scene !== 'disclaimer') localStorage.setItem('disclaimer.Sea-Swell-Surf.v1', 'accepted');
 const surf = scene.startsWith('surf');
 localStorage.setItem('sss.settings', JSON.stringify({
   boat_ft: 25, speed_kn: 10, limit_ft: 4, units: 'US', mode: surf ? 'surf' : 'boat', ability: 'intermediate', offshore_az: '',
+  kind: inlet ? 'estuary' : 'beach', draft_ft: 3, peak_kn: 2, lag_min: 60,
 }));
-if (!['disclaimer', 'first', 'search'].includes(scene)) localStorage.setItem('sss.last', JSON.stringify(BEACH));
+if (!['disclaimer', 'first', 'search'].includes(scene)) localStorage.setItem('sss.last', JSON.stringify(inlet ? INLET : BEACH));
 localStorage.setItem('sss.layer', 'Wave heights');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -76,20 +79,21 @@ f.onload = async () => {
   } else {
     await ready();
     await wait(2500);
-    if (scene === 'map' || scene === 'surf-map') {
+    if (scene === 'map' || scene === 'surf-map' || scene === 'est-map') {
       // default view
     } else if (scene === 'seabed') {
       $('seabedBtn').click();
     } else if (scene === 'beachinfo') {
       $('infoBtn').click();
-    } else if (scene === 'hours' || scene === 'surf-hours') {
+    } else if (scene === 'hours' || scene === 'surf-hours' || scene === 'est-hours') {
       tab('hours');
-    } else if (scene === 'profile') {
+    } else if (scene === 'profile' || scene === 'est-channel') {
       tab('profile');
-    } else if (scene === 'guidance' || scene === 'guidance-2' || scene === 'surf-report' || scene === 'surf-report-2') {
+    } else if (scene === 'guidance' || scene === 'guidance-2' || scene === 'surf-report' || scene === 'surf-report-2' ||
+               scene === 'est-bar' || scene === 'est-bar-2') {
       tab('report');
       if (scene.endsWith('-2')) { await wait(300); $('tab-report').scrollTop = $('tab-report').scrollHeight; }
-    } else if (scene === 'settings' || scene === 'surf-settings') {
+    } else if (scene === 'settings' || scene === 'surf-settings' || scene === 'est-settings') {
       tab('settings');
     } else if (scene === 'settings-2') {
       tab('settings');

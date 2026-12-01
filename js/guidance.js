@@ -1,6 +1,7 @@
 // Turns the model's numbers into a surf report, boat guidance and a surfing rating for one
 // hour. Port of guidance.py.
-import { G, relAngle, groupPeriod } from './surfmodel.js';
+import { G, H_DRY, relAngle, groupPeriod, waveOnCurrent, currentFactor } from './surfmodel.js';
+import * as es from './estuary.js';
 import { compass, mod } from './geo.js';
 
 export const FT = 3.28084;
@@ -9,6 +10,8 @@ export const YD = 1.09361;
 
 export const DEFAULTS = {
   boat_ft: 25, speed_kn: 10, limit_ft: 4, units: 'US', mode: 'boat', ability: 'intermediate',
+  // estuary: kind 'beach' = surf on an open beach, 'estuary' = an inlet's bar
+  kind: 'beach', draft_ft: 3, peak_kn: 2, lag_min: 60,
 };
 
 // surfing: [ideal from, ideal to, most a surfer at this level should paddle out in] (ft)
@@ -346,4 +349,382 @@ export function adviceText(beach, rep, s) {
   }
   rep.notes.forEach((n) => out.push('Note: ' + n));
   return out;
+}
+
+// ------------------------------------------------------------ inlets (Estuary mode)
+export const STATUS_RANK = { 'NO-GO': 0, CAUTION: 1, GO: 2 };
+export const Q_OCCASIONAL = 0.01;   // at an inlet: this share of waves breaking counts as breakers
+const pct = (r) => `${(r * 100).toFixed(0)}%`;
+const spct = (r) => (r >= 0 ? '+' : '') + pct(r);
+
+export function pos(x, u) {
+  return x > 12 ? `${fmtD(x, u)} seaward of the throat` : x < -12 ? `${fmtD(-x, u)} inside the throat` : 'at the throat';
+}
+
+const nearest = (points, x) => points.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a));
+
+// local "YYYY-MM-DDTHH:MM" + hours -> [y, mo, d, hh, mm, weekday] at the inlet
+function addHours(t, f) {
+  const [d, hm] = t.split('T');
+  const [y, mo, da] = d.split('-').map(Number);
+  const [hh, mm] = hm.split(':').map(Number);
+  return new Date(Date.UTC(y, mo - 1, da, hh, mm) + f * 3600000);
+}
+const hhmm = (d) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+const dayHhmm = (d) => `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()]} ${String(d.getUTCDate()).padStart(2, '0')} ${hhmm(d)}`;
+
+// Slack waters in the next `span` hours: [[time text, 'before flood'|'before ebb'], ...]
+function turns(hours, k, span = 13) {
+  const out = [];
+  for (let j = k; j < Math.min(k + span, hours.length - 1); j++) {
+    const a = hours[j].v0, b = hours[j + 1].v0;
+    if (a === 0 || (a > 0) === (b > 0)) continue;
+    out.push([hhmm(addHours(hours[j].time, a / (a - b))), b > 0 ? 'before flood' : 'before ebb']);
+  }
+  return out;
+}
+
+// Report for hours[k] at an inlet: the bar for boats entering from sea and leaving from inland.
+export function barReport(beach, hours, k, s) {
+  const h = hours[k];
+  const fc = beach.forecast;
+  const inl = beach.inlet;
+  const az = beach.shore.offshoreAz;               // down the channel, out to sea
+  const u = s.units;
+  const boatM = s.boat_ft / FT, limitM = s.limit_ft / FT, draft = (s.draft_ft ?? 3) / FT, vb = s.speed_kn / KN;
+  const res = h.results[0], base = h.base ? h.base[0] : null;
+
+  const wind = fc.get('wind_speed_10m', h.i) || 0;
+  const gust = fc.get('wind_gusts_10m', h.i) || wind;
+  const wdir = fc.get('wind_direction_10m', h.i) || 0;
+  const wrel = windRelation(wdir, az);
+  const nxt = k + 1 < hours.length ? hours[k + 1].wl : h.wl;
+  const prv = k > 0 ? hours[k - 1].wl : h.wl;
+  const trend = nxt - prv > 0.04 ? 'rising' : nxt - prv < -0.04 ? 'falling' : 'near slack';
+
+  const v0 = h.v0;
+  const st = es.stage(k > 0 ? hours[k - 1].v0 : v0, v0, k + 1 < hours.length ? hours[k + 1].v0 : v0);
+  const lines = res ? res.lines : [];
+  let hb = lines.length ? Math.max(...lines.map((l) => l.hb)) : 0;
+  let hSet = setHeight(res);
+  const worst = lines.length ? lines.reduce((a, b) => (b.hb > a.hb ? b : a)) : null;
+  let kind = worst ? worst.kind : '-';
+  const blocked = !!(res && res.blockedX != null);
+  let ibar = 0;
+  inl.xs.forEach((x, i) => { if (Math.abs(x - inl.barX) < Math.abs(inl.xs[ibar] - inl.barX)) ibar = i; });
+  const along = es.channelCurrent(inl, v0, h.wl);
+  const i0 = inl.xs.indexOf(0);
+  const vTh = i0 >= 0 ? along[i0] : v0;
+  let hsBar, vBar;
+  if (res) { const p = nearest(res.points, inl.barX); hsBar = p.hs; vBar = p.v; } else { hsBar = 0; vBar = along[ibar]; }
+  const hsBar0 = base ? nearest(base.points, inl.barX).hs : hsBar;
+  const T = h.incs.length ? h.incs[0].period : 8;
+  const depth = h.wl - inl.barZ;
+  const x0 = inl.pickX, x1 = inl.endX != null ? inl.endX : 1e9;
+  // The whole crossing, from the picked point out to the outer marker: the steepest seas, and
+  // where some waves break (on a strong ebb they can break now and then over a long stretch).
+  const scan = (r) => {
+    let best = [0, null], brk = null;
+    for (const p of r ? r.points : []) {
+      if (!(x0 <= p.x && p.x <= x1) || p.hs <= 0.05 || p.h <= H_DRY) continue;
+      const on = waveOnCurrent(T, p.h, p.v);
+      const stp = on ? p.hs * on[0] / (2 * Math.PI) : 0.2;
+      if (stp > best[0]) best = [stp, p];
+      if (p.qb >= Q_OCCASIONAL && (brk === null || p.hs > brk.hs)) brk = p;
+    }
+    return [best, brk];
+  };
+  const [[steepNow, worstP], brkP] = scan(res);
+  const [[steepSlack]] = scan(base);
+  const steep = steepSlack > 0 ? steepNow / steepSlack : 1;
+  const hsPath = res ? Math.max(0, ...res.points.filter((p) => x0 <= p.x && p.x <= x1).map((p) => p.hs)) : 0;
+  if (!lines.length && brkP) {
+    // occasional breakers on the current: judged like a break line
+    hSet = Math.min(1.27 * brkP.hs, 0.78 * brkP.h + 0.5 * brkP.hs);
+    hb = brkP.hs; kind = 'spilling';
+  }
+  if (blocked) {
+    // waves stopped by the ebb break where they stop: judged like a break line too
+    const pb = nearest(res.points, res.blockedX);
+    if (pb.hs > hb) {
+      hb = pb.hs; kind = 'spilling';
+      hSet = Math.max(hSet, Math.min(1.27 * pb.hs, 0.78 * pb.h + 0.5 * pb.hs));
+    }
+  }
+  const setBar = Math.max(hSet, Math.min(1.27 * hsBar, 0.78 * Math.max(depth, 0)));
+  const clearance = depth - draft - 0.5 * setBar;
+  // the shallowest water inside the throat, on the way to or from the picked point
+  let shoal = null;
+  const inside = inl.xs.map((x, i) => [x, inl.zs[i]]).filter(([x]) => x0 <= x && x < 0);
+  if (inside.length) {
+    const [sx, sz] = inside.reduce((a, b) => (b[1] > a[1] ? b : a));
+    if (sz > inl.barZ) {
+      const hsIn = res ? nearest(res.points, sx).hs : 0;
+      shoal = [sx, h.wl - sz, h.wl - sz - draft - 0.5 * 1.27 * hsIn];
+    }
+  }
+  const sogIn = vb + vBar, sogOut = vb - vBar;
+
+  // wind chop on the inland water, for boats on their way out
+  let chopHs = 0, chopT = 0, chopFetch = 0, chopFactor = 1;
+  if (inl.fetch && wind >= 5) {
+    const key = (Math.round(wdir / 10) * 10) % 360;
+    if (inl.fetch[key]) {
+      let dmean;
+      [chopFetch, dmean] = inl.fetch[key];
+      [chopHs, chopT] = es.fetchWaves(wind / KN, chopFetch, dmean);
+      if (chopHs > 0.05 && chopT > 0.5) {
+        // the chop runs downwind; the current along its way (the flood runs against it)
+        const al = Math.cos(relAngle(wdir + 180, az) * Math.PI / 180);
+        const [f] = currentFactor(chopT, Math.max(inl.depth, 1), -v0 * al);
+        chopFactor = f;
+        if (f) chopHs *= f;
+      }
+    }
+  }
+
+  const common = [], rIn = [], rOut = [];
+  const bad = { common: 'GO', in: 'GO', out: 'GO' };
+  const flag = (where, level, text) => {
+    ({ common, in: rIn, out: rOut })[where].push(text);
+    if (STATUS_RANK[level] < STATUS_RANK[bad[where]]) bad[where] = level;
+  };
+  const bx = res ? res.blockedX : null;
+  const whereB = bx != null && bx < 0 ? 'inside the throat' : bx != null && bx <= inl.barX + 300 ? 'on the bar' : 'seaward of the bar';
+  if (blocked) flag('common', 'CAUTION', `The ebb stops the incoming waves ${whereB}: they steepen and break right across the channel (a tide rip).`);
+  if (brkP && !lines.length) {
+    flag('common', 'CAUTION', `Steep seas on the current with some waves breaking ${pos(brkP.x, u)}: about ${fmtH(brkP.hs, u)}, ${pct(brkP.qb)} of waves breaking.`);
+  }
+  if (lines.length || brkP || blocked) {
+    const r = hSet / boatM;
+    if (hSet > limitM) flag('common', 'NO-GO', `Breaking set waves about ${fmtH(hSet, u)} on the crossing, above your ${f0(s.limit_ft)} ft limit.`);
+    else if (hSet > 0.6 * limitM) flag('common', 'CAUTION', `Breaking set waves about ${fmtH(hSet, u)} on the crossing, near your limit.`);
+    if (r >= 0.35) flag('common', 'NO-GO', `Breaking set waves are ${pct(r)} of the boat's length.`);
+    else if (r >= 0.2) flag('common', 'CAUTION', `Breaking set waves are ${pct(r)} of the boat's length.`);
+    if (kind === 'plunging' && hSet >= 0.25 * boatM) flag('common', 'NO-GO', "Plunging breakers a quarter of the boat's length or more.");
+    else if (kind === 'plunging' && hSet >= 0.6) flag('common', 'CAUTION', 'Plunging (hollow, dumping) breakers on the crossing.');
+  }
+  if (!lines.length && !brkP && !blocked && 1.27 * hsPath > limitM) {
+    flag('common', 'CAUTION', `Swell in the channel up to ${fmtH(hsPath, u)} (sets ${fmtH(1.27 * hsPath, u)}), above your breaker limit: the biggest sets may break.`);
+  }
+  const worstSet = 1.27 * (worstP ? worstP.hs : 0);
+  if (v0 < 0 && steep >= 1.25 && worstSet >= 0.2 * boatM && !blocked) {
+    flag('common', 'CAUTION', `The ebb makes the seas about ${pct(steep - 1)} steeper than at slack water.`);
+  }
+  if (clearance < 0.3) flag('common', 'NO-GO', `Only ${fmtH(Math.max(clearance, 0), u)} under the keel over the bar in the trough of a set wave.`);
+  else if (clearance < 0.6) flag('common', 'CAUTION', `About ${fmtH(clearance, u)} under the keel over the bar in the trough of a set wave.`);
+  if (shoal) {
+    const [sx, sd, sc] = shoal;
+    const msg = `under the keel at the shallowest spot in the channel, ${pos(sx, u)} (${fmtH(sd, u)} of water now).`;
+    if (sc < 0.3) flag('common', 'NO-GO', `Only ${fmtH(Math.max(sc, 0), u)} ` + msg);
+    else if (sc < 0.6) flag('common', 'CAUTION', `About ${fmtH(sc, u)} ` + msg);
+  }
+  if (wrel === 'onshore' && wind >= 15 && v0 < -0.5) {
+    flag('common', 'CAUTION', `Wind against tide: ${f0(wind)} kn from the sea against the ebb heaps up short, steep seas at the mouth.`);
+  }
+  // entering: the ebb slows you over the bar, the flood carries you and the waves in
+  if (sogIn <= 0.5) flag('in', 'NO-GO', `The ebb over the bar (${fmtV(Math.abs(vBar), u)}) is about as fast as you: you can't make way in.`);
+  else if (lines.length && sogIn < 0.5 * vb) flag('in', 'CAUTION', `The ebb slows you to about ${fmtV(sogIn, u)} over the bar: a long time in the breakers.`);
+  if (lines.length && vBar > 0.75 && hSet >= 0.15 * boatM) flag('in', 'CAUTION', 'Strong flood with following breakers: the stern is pushed and the boat can broach.');
+  // leaving: the flood slows you, the ebb hurries you onto steepened waves; inland chop
+  if (sogOut <= 0.5) flag('out', 'NO-GO', `The flood over the bar (${fmtV(Math.abs(vBar), u)}) is about as fast as you: you can't make way out.`);
+  else if (lines.length && sogOut < 0.5 * vb) flag('out', 'CAUTION', `The flood slows you to about ${fmtV(sogOut, u)} over the bar: a long time in the breakers.`);
+  if (chopFactor == null && chopHs > 0.1) flag('out', 'CAUTION', 'Wind chop inside is breaking where it meets the current at the mouth.');
+  else if (chopHs > 0.6 * limitM || 1.27 * chopHs >= 0.2 * boatM) flag('out', 'CAUTION', `Wind chop about ${fmtH(chopHs, u)} on the inland water near the mouth.`);
+
+  const worstOf = (...lv) => lv.reduce((a, b) => (STATUS_RANK[b] < STATUS_RANK[a] ? b : a));
+  const sIn = worstOf(bad.common, bad.in), sOut = worstOf(bad.common, bad.out);
+  const ok = `Bar waves about ${fmtH(hsBar, u)}` + (lines.length ? `, breakers ${fmtH(hb, u)} (${kind})` : ', not breaking') + ': within your limits.';
+  if (sIn === 'GO' && !rIn.length) rIn.push(ok);
+  if (sOut === 'GO' && !rOut.length) rOut.push(ok);
+  const notes = [];
+  if (beach.shore.coarse) notes.push(beach.shore.note);
+  if (inl.width > 1500) notes.push('A wide river mouth: river flow (not included) can make the ebb much stronger than the tide alone, especially after heavy rain or snowmelt.');
+  return {
+    status: worstOf(sIn, sOut), statusIn: sIn, statusOut: sOut, reasonsIn: rIn, reasonsOut: rOut, common,
+    hb, hSet, kind, lines, hsBar, hsBarSlack: hsBar0, steepRatio: steep, blocked, vThroat: vTh, vBar,
+    stage: st, slacks: turns(hours, k), barDepth: depth, clearance, sogIn, sogOut,
+    chopHs, chopT, chopFetch, chopFactor, windKn: wind, gustKn: gust, windFrom: wdir, windRel: wrel,
+    tide: h.wl, tideTrend: trend, period: T, waterC: fc.get('sea_surface_temperature', h.i), notes,
+    worstX: worstP ? worstP.x : null, worstHs: worstP ? worstP.hs : 0, worstSteep: steepNow,
+    occasional: brkP && !lines.length ? [brkP.x, brkP.hs, brkP.qb] : null,
+    surfWidth: 2 * Math.max(inl.barX, 0), current: Math.abs(vBar),
+    currentTo: vBar < 0 ? az : mod(az + 180, 360),
+  };
+}
+
+// '1.4 kn ebb' / '0.8 kn flood' / 'slack'
+export function fmtCur(ms, u) {
+  if (Math.abs(ms) < 0.07) return 'slack';
+  return `${fmtV(Math.abs(ms), u)} ${ms > 0 ? 'flood' : 'ebb'}`;
+}
+
+// Best times to cross in the next `span` hours. which = 'in' or 'out'.
+export function barWindows(beach, hours, reports, k, which, span = 72) {
+  const sh = beach.shore, off = beach.forecast.utcOffset;
+  let seq = [];
+  for (let j = k; j < Math.min(k + span, hours.length); j++) {
+    seq.push([j, STATUS_RANK[which === 'in' ? reports[j].statusIn : reports[j].statusOut]]);
+  }
+  let top = seq.length ? Math.max(...seq.map((x) => x[1])) : 0;
+  if (top === 0) return [];
+  let name = Object.keys(STATUS_RANK).find((n) => STATUS_RANK[n] === top);
+  // When most hours are equally good, narrow it to the gentlest of them: the flood and the
+  // slack, when the current is not steepening the seas.
+  if (seq.filter(([, r]) => r >= top).length > seq.length / 2) {
+    const gentle = seq.map(([j, r]) => [j, r + (r >= top && reports[j].steepRatio <= 1.05 ? 1 : 0)]);
+    if (gentle.some(([, r]) => r > top)) { seq = gentle; top += 1; name += ', gentlest'; }
+  }
+  const runs = [];
+  let cur = [];
+  for (const [j, r] of seq) {
+    if (r >= top && cur.length && j === cur[cur.length - 1] + 1) cur.push(j);
+    else {
+      if (cur.length) runs.push(cur);
+      cur = r >= top ? [j] : [];
+    }
+  }
+  if (cur.length) runs.push(cur);
+  return runs.slice(0, 5).map((run) => {
+    const t0 = addHours(hours[run[0]].time, 0);
+    const t1 = addHours(hours[run[run.length - 1]].time, 1);
+    let dark = 0;
+    for (const j of run) {
+      const d = localToDate(hours[j].time, off);
+      if (sunElevation(sh.lat, sh.lon, new Date(d.getTime() + 30 * 60000)) <= 0) dark++;
+    }
+    const sameDay = t1.getUTCDate() === t0.getUTCDate() || t1.getUTCHours() === 0;
+    const end = sameDay ? hhmm(t1) : dayHhmm(t1);
+    const what = [];
+    if (run.length <= 8) {
+      for (const j of run) { const w = reports[j].stage.split(' ')[0]; if (!what.includes(w)) what.push(w); }
+      if (dark * 2 > run.length) what.push('dark');
+    }
+    return `${dayHhmm(t0)}-${end} ${name}` + (what.length ? ` (${what.join(', ')})` : '');
+  });
+}
+
+// Which stretch of the channel the forecast covers.
+export function routeText(inl, u) {
+  const here = Math.abs(inl.pickX) <= 12 ? 'your point at the throat' : `your point, ${pos(inl.pickX, u)}`;
+  if (inl.marker) {
+    return `Forecast along the channel from the outer marker, ${inl.marker.name} (${fmtD(inl.markerX, u)} seaward of the throat, ${fmtH(inl.marker.depth, u)} deep), in to ${here}.`;
+  }
+  const end = inl.endX != null ? inl.endX : inl.xs[inl.xs.length - 1];
+  return `No channel buoys found on NOAA's charts here: forecast along a straight channel from ${fmtD(end, u)} seaward of the throat (past the bar) in to ${here}.`;
+}
+
+// Plain-language guidance for crossing an inlet's bar, both ways.
+export function barText(beach, rep, s, bestIn = [], bestOut = []) {
+  const u = s.units;
+  const inl = beach.inlet;
+  const az = beach.shore.offshoreAz;
+  const out = [routeText(inl, u)];
+  out.push(`Inlet ${fmtD(inl.width, u)} wide at the throat, ${fmtH(inl.depth, u)} deep (below mean sea level); the channel runs out to sea toward ${compass(az)} (${f0(az)}°).`);
+  out.push(`The bar: the shallowest water in the channel is ${fmtD(inl.barX, u)} seaward of the throat, ${fmtH(-inl.barZ, u)} below mean sea level; with the tide now ${fmtH(rep.barDepth, u)} of water over it.`);
+  const inside = inl.xs.map((x, i) => [x, inl.zs[i]]).filter(([x]) => x < 0);
+  if (inside.length) {
+    const [sx, sz] = inside.reduce((a, b) => (b[1] > a[1] ? b : a));
+    if (sz > inl.barZ) {
+      const wl = rep.barDepth + inl.barZ;
+      out.push(`Inside, the channel is shallowest ${pos(sx, u)}: ${fmtH(-sz, u)} below mean sea level, ${fmtH(wl - sz, u)} now.`);
+    }
+  }
+  const sl = rep.slacks.slice(0, 2).map(([t, w]) => `${w.replace('before ', 'turning to ')} about ${t}`).join('; ');
+  out.push(`Tidal current: ${rep.stage}, ${fmtCur(rep.vThroat, u)} in the throat, ${fmtCur(rep.vBar, u)} over the bar.` + (sl ? ` Slack water: ${sl}.` : ''));
+  if (rep.hsBar > 0.05 || rep.blocked) {
+    let line = `Waves over the bar about ${fmtH(rep.hsBar, u)} (${f0(rep.period)} s)`;
+    if (rep.blocked) line += ': the ebb stops them and they break right across the channel.';
+    else if (Math.abs(rep.vBar) >= 0.15 && rep.hsBarSlack > 0.05) {
+      const d = rep.hsBar / rep.hsBarSlack - 1;
+      const word = rep.vBar < 0 ? 'the ebb' : 'the flood';
+      line += `, ${pct(Math.abs(d))} ${d >= 0 ? 'higher' : 'lower'} than at slack water` +
+        (d < -0.1 && rep.vBar < 0 ? ' (waves breaking on the ebb seaward of it have lost height)' : '') +
+        `. With ${word} the seas are ${pct(Math.abs(rep.steepRatio - 1))} ${rep.steepRatio >= 1 ? 'steeper' : 'less steep'} at their steepest.`;
+    } else line += '.';
+    out.push(line);
+  }
+  if (rep.worstX != null && rep.worstSteep >= 0.03) {
+    const L = rep.worstHs / rep.worstSteep;
+    out.push(`Steepest seas ${pos(rep.worstX, u)}: about ${fmtH(rep.worstHs, u)} with about ${fmtD(L, u)} between crests (steepness 1:${f0(1 / rep.worstSteep)}` +
+      (rep.worstSteep >= 0.06 ? '; very steep' : rep.worstSteep >= 0.04 ? '; steep' : '') + ').');
+  }
+  if (rep.occasional) {
+    const [x, hsO, q] = rep.occasional;
+    out.push(`Some waves breaking ${pos(x, u)}: about ${fmtH(hsO, u)}, ${pct(q)} of them breaking (more in the sets).`);
+  }
+  rep.lines.forEach((ln, n) => {
+    const where = Math.abs(ln.xOut - ln.xIn) < 30 ? pos(ln.xOut, u) : `from ${pos(ln.xOut, u)} to ${pos(ln.xIn, u)}`;
+    out.push(`Breakers ${n + 1}: ${where} in ${fmtH(ln.depth, u)} of water; ${fmtH(ln.hb, u)}, ${ln.kind}.`);
+  });
+  if (rep.lines.length || rep.occasional) out.push(`Breaking set waves to about ${fmtH(rep.hSet, u)}.`);
+  out.push(`Under the keel over the bar in the trough of a set wave: about ${fmtH(Math.max(rep.clearance, 0), u)} (draft ${+(s.draft_ft ?? 3)} ft).`);
+  if (rep.chopHs > 0.05) {
+    let eff = '';
+    if (rep.chopFactor == null) eff = ', breaking where it meets the current at the mouth';
+    else if (rep.chopFactor >= 1.1) eff = `, ${pct(rep.chopFactor - 1)} higher where it runs against the flood`;
+    else if (rep.chopFactor <= 0.9) eff = `, smoothed ${pct(1 - rep.chopFactor)} where it runs with the ebb`;
+    out.push(`Inside: wind chop about ${fmtH(rep.chopHs, u)} (${f1(rep.chopT)} s) from ${f0(rep.windKn)} kn over ${fmtD(rep.chopFetch, u)} of inland water${eff}.`);
+  }
+  out.push('');
+  if (rep.common.length) out.push(...rep.common, '');
+  out.push(`ENTERING FROM SEA: ${rep.statusIn}`);
+  rep.reasonsIn.filter((r) => !rep.common.includes(r)).forEach((r) => out.push('- ' + r));
+  out.push(`- Over the bar you make about ${fmtV(Math.max(rep.sogIn, 0), u)} over the ground at ${f0(s.speed_kn)} kn through the water.`);
+  const outer = rep.lines.length ? rep.lines[0].xOut : rep.occasional ? Math.max(rep.occasional[0], rep.worstX || 0) : null;
+  if (outer != null) {
+    out.push(`- Stop outside the breakers (about ${fmtD(outer + 50, u)} seaward of the throat) and watch several sets. Go in on the back of the last wave of a set, matching its speed; never ride down a face.`);
+    out.push('- Keep the stern square to the seas; if a wave is about to overtake you, power up on its back or let it pass under with the stern square.');
+  } else {
+    out.push('- Even without breakers the swell steepens over the bar: keep the stern square to it and watch astern.');
+  }
+  if (rep.vThroat < -0.25) out.push('- Ebb: the waves are steeper and you are slower over the bar. The best time to come in is on the flood or at high-water slack.');
+  else if (rep.vThroat > 0.25) out.push('- Flood: the current carries you and flattens the waves, but it also pushes the stern; keep steerage way.');
+  if (bestIn.length) out.push('- Best times in the next 3 days: ' + bestIn.join('; '));
+  out.push('');
+  out.push(`LEAVING FROM INLAND: ${rep.statusOut}`);
+  rep.reasonsOut.filter((r) => !rep.common.includes(r)).forEach((r) => out.push('- ' + r));
+  out.push(`- Over the bar you make about ${fmtV(Math.max(rep.sogOut, 0), u)} over the ground at ${f0(s.speed_kn)} kn through the water.`);
+  if (rep.lines.length || rep.occasional) {
+    out.push('- Stop inside the throat and watch the bar for several sets. Go as the last wave of a set breaks, take each wave bow-on and square, easing the throttle just before a crest so the bow lifts.');
+  }
+  if (rep.vThroat < -0.25) out.push('- Ebb: the current hurries you out onto the bar, where it steepens the waves you meet. A strong ebb against a swell is the classic dangerous bar: if in doubt wait for the flood or slack water.');
+  else if (rep.vThroat > 0.25) out.push('- Flood: gentler waves on the bar, but slower going against the current.');
+  if (bestOut.length) out.push('- Best times in the next 3 days: ' + bestOut.join('; '));
+  out.push('');
+  out.push(`Tide: ${fmtTide(rep.tide, u)} and ${rep.tideTrend}. Higher water over the bar means more room under the keel and usually gentler breakers.`);
+  if (rep.waterC != null) {
+    const cold = cToF(rep.waterC) < 60 ? ' Cold water: wear immersion protection and lifejackets.' : '';
+    out.push(`Water temperature ${fmtTemp(rep.waterC)}.${cold}`);
+  }
+  out.push('The current is estimated from the tide outside, scaled to the peak current in Settings. Check NOAA tidal current predictions for this inlet, bar observations and any rough bar advisory, and look at the bar yourself before crossing.');
+  rep.notes.forEach((n) => out.push('Note: ' + n));
+  return out;
+}
+
+// The hourly table's cells at an inlet.
+export const INLET_COLUMNS = ['Time', 'Entering', 'Leaving', 'Sea', 'Main swell', 'Bar waves', 'Breakers', 'Set waves',
+  'Steeper', 'Current', 'Bar depth', 'Wind kn', 'Tide', 'Water'];
+
+export function rowValuesInlet(beach, hours, k, rep, s, trendWord) {
+  const u = s.units, h = hours[k];
+  const sea = beach.forecast.get('wave_height', h.i);
+  const sw = h.trains.length ? h.trains.reduce((a, b) => (b.height > a.height ? b : a)) : null;
+  let eff = '-';
+  if (rep.blocked) eff = 'blocked';
+  else if (rep.hsBar > 0.05 && Math.abs(rep.vBar) >= 0.15) eff = spct(rep.steepRatio - 1);
+  return [
+    niceTime(h.time), rep.statusIn, rep.statusOut,
+    sea != null ? fmtH(sea, u) : '-',
+    sw ? `${fmtH(sw.height, u)} ${sw.period.toFixed(0)}s ${compass(sw.fromDir)}` : '-',
+    rep.blocked && rep.hsBar < 0.05 ? 'breaking' : fmtH(rep.hsBar, u),
+    rep.lines.length ? fmtH(rep.hb, u) : '-',
+    rep.lines.length ? fmtH(rep.hSet, u) : '-',
+    eff,
+    fmtCur(rep.vBar, u),
+    fmtH(rep.barDepth, u),
+    `${rep.windKn.toFixed(0)}G${rep.gustKn.toFixed(0)} ${compass(rep.windFrom)} ${rep.windRel.slice(0, 3)}`,
+    `${fmtTide(rep.tide, u).split(' ')[0]} ${trendWord(rep.tideTrend)}`,
+    fmtTemp(rep.waterC, true),
+  ];
 }

@@ -36,7 +36,7 @@ SCREENS = os.path.join(HERE, "screens")
 SCENES = ["disclaimer", "first", "search", "map", "beachinfo", "hours", "profile", "seabed", "guidance", "guidance-2",
           "settings", "settings-2", "surf-map", "surf-hours", "surf-report", "surf-report-2", "surf-settings",
           "layer-swell", "layer-windwave", "layer-period", "layer-wind", "layer-vis", "layer-rain",
-          "layer-cloud", "layer-air", "layer-current", "layer-sst", "layer-tide"]
+          "layer-cloud", "layer-air", "layer-current", "layer-sst", "layer-tide", "est-map", "est-hours", "est-channel", "est-bar", "est-bar-2", "est-settings"]
 
 
 class DevTools:

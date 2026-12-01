@@ -96,6 +96,12 @@ export class MapView {
     if (!b) return;
     const wx = this.wx;
     if (wx) this.drawLayer(wx);
+    if (b.inlet) {
+      this.drawInlet(b.inlet);
+      const [tx, ty] = this.px(b.shore.lat, b.shore.lon);
+      if (wx) this.drawWx(wx, tx, ty);
+      return;
+    }
     // profiles
     const [ox, oy] = unit(b.shore.offshoreAz);
     b.transects.forEach((t, j) => {
@@ -110,6 +116,33 @@ export class MapView {
     c.fillStyle = '#e74c3c'; c.strokeStyle = '#fff'; c.lineWidth = 1.5;
     c.beginPath(); c.arc(bx, by, 6, 0, 2 * Math.PI); c.fill(); c.stroke();
     if (wx) this.drawWx(wx, bx, by);
+  }
+
+  // The channel from the picked point out to the outer marker, with the throat, the bar, the
+  // marker and the picked point.
+  drawInlet(inl) {
+    const c = this.ctx;
+    const way = inl.path.filter((_, i) => inl.xs[i] <= inl.endX + 1).map((p) => this.px(...p));
+    for (const [col, w] of [['#000', 5], ['#ffd34d', 3]]) {
+      c.strokeStyle = col; c.lineWidth = w; c.lineJoin = 'round';
+      c.beginPath(); way.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.stroke();
+    }
+    let ib = 0;
+    inl.xs.forEach((x, i) => { if (Math.abs(x - inl.barX) < Math.abs(inl.xs[ib] - inl.barX)) ib = i; });
+    const dots = [[inl.path[ib], '#ff9f2e', 'Bar'], [[inl.lat, inl.lon], '#e74c3c', 'Throat']];
+    if (inl.marker) dots.push([[inl.marker.lat, inl.marker.lon], '#2ecc71', 'Outer marker']);
+    if (Math.abs(inl.pickX) > 60) dots.push([inl.pick, '#ffffff', 'Your point']);
+    for (const [ll, col, text] of dots) {
+      const [x, y] = this.px(...ll);
+      c.fillStyle = col; c.strokeStyle = col === '#ffffff' ? '#000' : '#fff'; c.lineWidth = 1.5;
+      c.beginPath(); c.arc(x, y, 6, 0, 2 * Math.PI); c.fill(); c.stroke();
+      c.font = 'bold 11px -apple-system, "Segoe UI", Roboto, sans-serif';
+      c.textAlign = x > this.W - 90 ? 'right' : 'left'; c.textBaseline = 'middle';
+      const tx = x + (c.textAlign === 'right' ? -9 : 9);
+      const ty = text === 'Bar' ? y + 11 : y - 9;          // below its dot: the throat is close by
+      c.lineWidth = 3; c.strokeStyle = '#000'; c.strokeText(text, tx, ty);
+      c.fillStyle = '#fff'; c.fillText(text, tx, ty);
+    }
   }
 
   // ---------------------------------------------------------------- colour layers
@@ -182,17 +215,20 @@ export class MapView {
     c.globalAlpha = 1;
   }
 
-  // Fill between neighbouring profiles, coloured by a value along them.
+  // Fill between neighbouring profiles, coloured by a value along them. rows: [lat, lon, reach,
+  // [[x, value], ...], start?, where?]: start (m) where to begin (negative = inland of the
+  // origin), where(x) -> [lat, lon] for a line that bends (an inlet's channel).
   strips(rows, az, colour, minval) {
     if (!rows) return;
     const step = Math.max(12, 3 * this.mpp());
     const [ox, oy] = unit(az);
-    const P = (lat, lon, x) => this.px(...offset(lat, lon, ox * x, oy * x));
+    const at = (row) => (row[5] ? (x) => this.px(...row[5](x)) : (x) => this.px(...offset(row[0], row[1], ox * x, oy * x)));
     for (let k = 0; k + 1 < rows.length; k++) {
-      const [la0, lo0, r0, p0] = rows[k], [la1, lo1, r1, p1] = rows[k + 1];
+      const [, , r0, p0] = rows[k], [, , r1, p1] = rows[k + 1];
+      const P0 = at(rows[k]), P1 = at(rows[k + 1]);
       const reach = Math.min(r0, r1);
       const bands = [];
-      for (let x = 0; x < reach; x += step) {
+      for (let x = rows[0].length > 4 ? rows[0][4] : 0; x < reach; x += step) {
         const x1 = Math.min(x + step, reach);
         const h0 = interp(p0, (x + x1) / 2), h1 = interp(p1, (x + x1) / 2);
         const col = h0 != null && h1 != null && (h0 + h1) / 2 >= minval ? colour((h0 + h1) / 2) : null;
@@ -200,7 +236,11 @@ export class MapView {
         else bands.push([x, x1, col]);
       }
       for (const [xa, xb, col] of bands) {
-        if (col) this.fillQuad([P(la0, lo0, xa), P(la0, lo0, xb), P(la1, lo1, xb), P(la1, lo1, xa)], col);
+        if (!col) continue;
+        const n = Math.max(1, Math.trunc((xb - xa) / Math.max(step, 25)));     // follow a bend
+        const xx = [];
+        for (let j = 0; j <= n; j++) xx.push(xa + (xb - xa) * j / n);
+        this.fillQuad([...xx.map(P0), ...xx.slice().reverse().map(P1)], col);
       }
     }
   }
@@ -320,7 +360,8 @@ export class MapView {
     const col = '#ff5cf0';
     const kn = wx.curMs * gd.KN;
     const half = Math.max(wx.surfM / 2 / this.mpp(), 22);
-    const cx = bx + ox * half, cy = by + oy * half;
+    let cx = bx + ox * half, cy = by + oy * half;
+    if (wx.arrowAt) [cx, cy] = this.px(...wx.arrowAt);     // an inlet: over the bar
     if (kn < 0.1) {
       for (const [s, w] of [['#000', 4], [col, 2]]) { c.strokeStyle = s; c.lineWidth = w; c.beginPath(); c.arc(cx, cy, 5, 0, 2 * Math.PI); c.stroke(); }
     } else {
@@ -340,7 +381,7 @@ export class MapView {
     });
     // key, top left
     const rows = [[wx.time, '#fff'], [`Wind ${wx.windKn.toFixed(0)} kn, gusts ${wx.gustKn.toFixed(0)}, from ${compass(wx.windFrom)} (${wx.windFrom.toFixed(0)}°)`, '#fff'],
-      ['Longshore current ' + (kn < 0.1 ? 'slack' : wx.curText), col]];
+      [(wx.curLabel || 'Longshore current') + ' ' + (kn < 0.1 ? 'slack' : wx.curText), col]];
     wx.swells.forEach((sw, n) => rows.push([sw.text, SWELL_COLOURS[n]]));
     if (wx.waterC != null) rows.push(['Water ' + gd.fmtTemp(wx.waterC), '#9fe3ff']);
     c.font = 'bold 12px -apple-system, "Segoe UI", Roboto, sans-serif';

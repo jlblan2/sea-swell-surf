@@ -241,3 +241,152 @@ export function groupPeriod(trains) {
   const gp = a.period * b.period / Math.abs(a.period - b.period);
   return gp >= 6 * Math.max(a.period, b.period) ? gp : null;
 }
+
+// ------------------------------------------------------------ waves on a current (inlets)
+// Linear waves of absolute period T in depth h riding a current U (m/s) along the way the
+// waves travel (U > 0 following, U < 0 opposing): the Doppler-shifted dispersion relation
+// omega = sigma + k U, sigma^2 = g k tanh(k h), on the branch whose energy still moves forward
+// (Cg + U > 0). Returns [k, sigma, Cg relative to the water], or null when the current stops
+// the waves (wave blocking), where in practice they steepen and break.
+export function waveOnCurrent(T, h, U) {
+  const w = 2 * Math.PI / T;
+  h = Math.max(h, 0.01);
+  if (Math.abs(U) < 1e-4) {
+    const [k, , Cg] = celerities(T, h);
+    return [k, w, Cg];
+  }
+  const sig = (k) => Math.sqrt(G * k * Math.tanh(k * h));
+  const cg = (k) => {
+    const kh2 = 2 * k * h;
+    const n = kh2 > 40 ? 0.5 : 0.5 * (1 + kh2 / Math.sinh(kh2));
+    return n * sig(k) / k;
+  };
+  const f = (k) => sig(k) + k * U - w;
+  const k0 = wavenumber(T, h);              // the root with no current
+  let lo, hi;
+  if (U > 0) {
+    lo = 1e-7; hi = k0;
+  } else {
+    if (Math.sqrt(G * h) + U <= 0) return null;
+    // the energy stops where Cg = -U (cg falls as k grows); beyond that no forward root
+    lo = 1e-7; hi = Math.max(k0, 1.0);
+    while (cg(hi) + U > 0 && hi < 1e4) hi *= 2;
+    for (let j = 0; j < 60; j++) {
+      const mid = 0.5 * (lo + hi);
+      if (cg(mid) + U > 0) lo = mid; else hi = mid;
+    }
+    const kstar = lo;
+    if (f(kstar) < 0) return null;
+    lo = 1e-7; hi = kstar;
+  }
+  for (let j = 0; j < 50; j++) {
+    const mid = 0.5 * (lo + hi);
+    if (f(mid) < 0) lo = mid; else hi = mid;
+    if (hi - lo < 1e-7 * hi) break;
+  }
+  const k = 0.5 * (lo + hi);
+  return [k, sig(k), cg(k)];
+}
+
+// How much a wave of period T grows (> 1) or shrinks (< 1) in height when it moves from still
+// water onto a current U at the same depth h (wave action conserved): [factor, k], or
+// [null, null] when the waves are blocked.
+export function currentFactor(T, h, U) {
+  const still = waveOnCurrent(T, h, 0);
+  const on = waveOnCurrent(T, h, U);
+  if (!on) return [null, null];
+  const [, w, cg0] = still;
+  const [k, s, cgr] = on;
+  return [Math.sqrt((cg0 / w) * s / Math.max(cgr + U, 1e-6)), k];
+}
+
+// The wave model along an inlet's channel, with the tidal current. Same as runProfile
+// (breaking, sets, breaker type) but the waves conserve wave ACTION on the current: an ebb
+// (U < 0, against waves heading in) shortens and steepens them so they grow and break
+// earlier, sometimes right across the bar; a flood (U > 0) stretches and flattens them.
+// U[i] is the current at xs[i] (+ = flood, landward). widths[i] (m, or null for open water,
+// counted as openW) spreads the energy inland of the throat (x < 0) where the channel opens
+// out. Profile x is metres SEAWARD of the inlet's throat. Point.v holds the tidal current.
+export function runChannel(xs, zs, wl, inc, U, widths = null, gamma = null, openW = 1000) {
+  const T = inc.period;
+  const L0 = deepWavelength(T);
+  const hrms = inc.hs / Math.SQRT2;
+  if (gamma == null) gamma = 0.5 + 0.4 * Math.tanh(33 * hrms / L0);
+  const n = xs.length;
+  const pts = xs.map((x, i) => ({ x, z: zs[i], h: wl - zs[i], hs: 0, qb: 0, theta: 0, v: U[i], diss: 0 }));
+  let i0 = n - 1;
+  while (i0 > 0 && pts[i0].h <= H_DRY) i0--;
+  // The sea arrives from still water offshore; in a channel the waves are led along it, so
+  // straight-contour refraction does not apply.
+  const [, s0, cg0] = waveOnCurrent(T, pts[i0].h, 0);
+  let B = RHO * G * hrms * hrms / 8 * cg0 / s0;
+  let blockedX = null;
+  const width = (i) => (widths[i] == null ? openW : Math.max(widths[i], 20));
+  let wmax = null;                          // widest since the throat, going inland
+
+  function local(h, u, B) {
+    const on = waveOnCurrent(T, h, u);
+    if (!on) return null;
+    const [k, s, cgr] = on;
+    const E = B * s / Math.max(cgr + u, 1e-3);
+    const H = Math.sqrt(Math.max(8 * E / (RHO * G), 0));
+    const Hm = 0.88 / k * Math.tanh(gamma * k * h / 0.88);
+    const q = H > 1e-4 ? Math.exp(-((Hm / H) ** 2)) : 0;
+    const D = 0.25 * RHO * G * (s / (2 * Math.PI)) * q * (Hm * Hm + H * H);
+    return [k, s, 0, H, q, D, Hm];
+  }
+
+  let dead = false;
+  for (let i = i0; i >= 0; i--) {
+    const p = pts[i];
+    if (p.h <= H_DRY || dead || B <= 0) {
+      if (p.h <= H_DRY && i < i0) dead = true;
+      continue;
+    }
+    const r = local(p.h, U[i], B);
+    if (!r) {
+      // blocked: the current stops the waves and they break here, all at once
+      const last = i + 1 < n ? pts[i + 1] : p;
+      if (blockedX === null && last.hs >= 0.1) {
+        blockedX = p.x;
+        p.hs = last.hs; p.qb = 1; p.theta = last.theta;
+      }
+      dead = true;
+      continue;
+    }
+    let [, s, , H, q, D, Hm] = r;
+    // near blocking linear theory runs away before breaking can take the energy out
+    p.hs = Math.min(H, Hm) * Math.SQRT2;
+    p.qb = q; p.theta = 0; p.diss = D;
+    if (i === 0) break;
+    const dx = xs[i] - xs[i - 1];
+    // exponential steps: a plain step would drain far too much where the waves break hard
+    const rate = B > 0 ? D / (s * B) : 0;
+    const nsub = rate * dx < 0.1 ? 1 : Math.min(200, Math.floor(rate * dx / 0.1) + 1);
+    for (let j = 0; j < nsub; j++) {
+      if (j) {
+        const fr = j / nsub;
+        const h = wl - (zs[i] + (zs[i - 1] - zs[i]) * fr);
+        if (h <= H_DRY) break;
+        const u = U[i] + (U[i - 1] - U[i]) * fr;
+        const rr = local(h, u, B);
+        if (!rr) break;
+        s = rr[1]; D = rr[5];
+      }
+      B *= B > 0 ? Math.exp(-D / (s * B) * dx / nsub) : 0;
+    }
+    if (widths && xs[i - 1] <= 0) {
+      const w1 = width(i - 1);
+      if (wmax === null) wmax = Math.max(xs[i] <= 0 ? width(i) : w1, 20);
+      if (w1 > wmax) { B *= wmax / w1; wmax = w1; }   // the channel opens out: energy spreads
+    }
+  }
+  const res = analyse(pts, T, L0, gamma);
+  res.blockedX = blockedX;
+  // analyse caps a beach's longshore current; here Point.v is the tidal current: put it back
+  pts.forEach((p, i) => { p.v = U[i]; });
+  const vmaxP = pts.length ? pts.reduce((a, b) => (Math.abs(b.v) > Math.abs(a.v) ? b : a)) : null;
+  res.vMax = vmaxP ? vmaxP.v : 0;
+  res.vMaxX = vmaxP ? vmaxP.x : 0;
+  return res;
+}
