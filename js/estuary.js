@@ -506,31 +506,46 @@ async function routedInlet(lat, lon, route, mk, ent, progress) {
     }
   }
   // the throat: the narrowest closed section at the sea end of the inlet (up to 1 km past the
-  // entrance mark), not some creek on the way; with none (the mouth too wide, or its jetties
-  // under water in the survey), the entrance itself, as wide as the water there
+  // entrance mark), not some creek on the way
   const closed = [];
   for (let i = 0; i < Math.min(n, iEnt + 41); i++) if (widths[i] && areas[i] > 0) closed.push(i);
-  let it;
+  let it, s0, xs, iPick = 0, throatAz = heads[0];
+  const back = closed.length ? null : await throatInland(lat, lon, heads[0], latHalf);
   if (closed.length) {
     const sLast = Math.max(...closed) * ALONG_STEP;
     const cand = closed.filter((i) => i * ALONG_STEP >= sLast - 1500);
     it = cand.reduce((a, b) => ((widths[b] < widths[a] || (widths[b] === widths[a] && b > a)) ? b : a));
+    s0 = it * ALONG_STEP; throatAz = heads[it];
+    xs = pts.map((_, i) => i * ALONG_STEP - s0);
+  } else if (back) {
+    // the point is already past the throat (tapped between the jetties, say, which the survey
+    // shows under water): it was found looking back inland from the point
+    const m = back.zs.length;
+    zs = back.zs.concat(zs); pos = back.pos.concat(pos);
+    widths.unshift(...back.widths); areas.unshift(...back.areas);
+    it = back.ib; iPick = m;
+    s0 = -(m - back.ib) * ALONG_STEP;            // the throat lies this far inland of the point
+    xs = [];
+    for (let j = 0; j < m; j++) xs.push((j - m) * ALONG_STEP - s0);
+    for (let i = 0; i < n; i++) xs.push(i * ALONG_STEP - s0);
   } else {
+    // no banks either way: the entrance itself, as wide as the water there
     it = iEnt;
     widths[it] = acrEnt;
     areas[it] = 0.6 * acrEnt * Math.max(-zs[it], 1);
+    s0 = it * ALONG_STEP; throatAz = heads[it];
+    xs = pts.map((_, i) => i * ALONG_STEP - s0);
   }
-  const s0 = it * ALONG_STEP;
-  const xs = pts.map((_, i) => i * ALONG_STEP - s0);
   // on out to sea past the marker, straight, where the forecast's waves are started
   const [e, nn] = pts[n - 1];
   const [ux, uy] = unit(outAz);
   const ext = [];
   for (let d = 100; d <= EXT_PAST_MARK; d += 100) ext.push([e + ux * d, nn + uy * d]);
   const ev = await bathy.sample(ext.map(([a, b]) => ll(offset(lat, lon, a, b))));
+  const xMk = xs[xs.length - 1];
   ext.forEach(([a, b], k) => {
     if (ev[k]) {
-      xs.push(xs[n - 1] + 100 * (k + 1));
+      xs.push(xMk + 100 * (k + 1));
       zs.push(ev[k].z); widths.push(null); areas.push(null);
       pos.push(offset(lat, lon, a, b));
     }
@@ -538,8 +553,26 @@ async function routedInlet(lat, lon, route, mk, ent, progress) {
   const [tlat, tlon] = pos[it];
   let seaward = heading(toLocal(lat, lon, tlat, tlon), toLocal(lat, lon, mk.lat, mk.lon));
   if (sMk - s0 < 200) seaward = outAz;
-  return finish(xs, zs, widths, areas, pos, it, 0, sMk - s0, mk, Math.round(((seaward % 360) + 360) % 360 * 10) / 10,
-    heads[it], latHalf, [lat, lon], false, progress);
+  return finish(xs, zs, widths, areas, pos, it, iPick, sMk - s0, mk, Math.round(((seaward % 360) + 360) % 360 * 10) / 10,
+    throatAz, latHalf, [lat, lon], false, progress);
+}
+
+// The throat when the point is already seaward of it: cross-sections straight back inland from
+// the point (az is the way out to sea there) for `reach` m, and the narrowest closed one within
+// 1.5 km of the most seaward closed one. Inland first, ending next to the point; or null.
+async function throatInland(lat, lon, az, latHalf, reach = 4000) {
+  const [ux, uy] = unit(az);
+  const m = Math.trunc(reach / ALONG_STEP);
+  const pts = [];
+  for (let j = 0; j < m; j++) pts.push([-ux * (m - j) * ALONG_STEP, -uy * (m - j) * ALONG_STEP]);
+  const sec = await sections(lat, lon, pts, pts.map(() => az), latHalf, m - 1);
+  const closed = [];
+  for (let j = 0; j < m; j++) if (sec.widths[j] && sec.areas[j] > 0) closed.push(j);
+  if (!closed.length) return null;
+  const first = Math.max(...closed);
+  const cand = closed.filter((j) => (first - j) * ALONG_STEP <= 1500);
+  const ib = cand.reduce((a, b) => ((sec.widths[b] < sec.widths[a] || (sec.widths[b] === sec.widths[a] && b > a)) ? b : a));
+  return { ...sec, ib };
 }
 
 async function straightInlet(lat, lon, seawardAz, coarse, progress) {
