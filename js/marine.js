@@ -125,7 +125,7 @@ export async function getOceanGrids(lat, lon, times, days = 7, n = 9) {
       latitude: pts.map((p) => p[0].toFixed(4)).join(','), longitude: pts.map((p) => p[1].toFixed(4)).join(','),
       hourly: 'ocean_current_velocity,ocean_current_direction,sea_surface_temperature,' +
         'sea_level_height_msl,wave_period,wave_direction,swell_wave_height,swell_wave_direction,' +
-        'wind_wave_height,wind_wave_direction',
+        'wind_wave_height,wind_wave_direction,wave_height',
       timezone: 'auto', forecast_days: days, cell_selection: 'nearest',
     }, { ttl: 3600, timeout: 120 });
     return {
@@ -135,6 +135,7 @@ export async function getOceanGrids(lat, lon, times, days = 7, n = 9) {
       period: grid(data, lats, lons, times, 'wave_period', 'wave_direction', 1),
       swell: grid(data, lats, lons, times, 'swell_wave_height', 'swell_wave_direction', 1),
       windwave: grid(data, lats, lons, times, 'wind_wave_height', 'wind_wave_direction', 1),
+      sea: grid(data, lats, lons, times, 'wave_height', 'wave_direction', 1),
     };
   } catch (e) {
     return {};

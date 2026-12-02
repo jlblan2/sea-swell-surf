@@ -9,7 +9,7 @@ import { MapView, LAYERS } from './mapview.js';
 import { ProfileView } from './profile.js';
 import { pruneCache } from './net.js';
 
-const VERSION = '1.0';
+const VERSION = '1.1';
 const $ = (id) => document.getElementById(id);
 const STATUS_COLOURS = {
   'NO SURF': '#d9f2e3', GO: '#d9f2e3', CAUTION: '#fff1c2', 'NO-GO': '#f8d0cc',
@@ -155,18 +155,17 @@ function beachInfo() {
 }
 
 // ---------------------------------------------------------------- the hourly table
-const COLUMNS = ['Time', 'Status', 'Sea', 'Main swell', 'Breakers', 'Set waves', 'Type', 'Lines', 'Surf zone',
+const COLUMNS = ['Time', 'Status', 'Seas', 'Main swell', 'Breakers', 'Set waves', 'Type', 'Lines', 'Surf zone',
   'Longshore', 'Wind kn', 'Tide', 'Water', 'Rip risk'];
 
 function rowValues(j) {
   const rep = reports[j], h = hours[j], u = s.units, fc = beach.forecast;
-  const sea = fc.get('wave_height', h.i);
   const sw = h.trains.length ? h.trains.reduce((a, b) => (b.height > a.height ? b : a)) : null;
   const L = rep.lines.length;
   return [
     gd.niceTime(h.time),
     s.mode === 'surf' ? rep.surf : rep.status,
-    sea != null ? gd.fmtH(sea, u) : '-',
+    gd.seasCell(fc, h.i, u),
     sw ? `${gd.fmtH(sw.height, u)} ${sw.period.toFixed(0)}s ${compass(sw.fromDir)}` : '-',
     L ? gd.fmtH(rep.hb, u) : '-',
     L ? gd.fmtH(rep.hSet, u) : '-',
@@ -280,7 +279,7 @@ function channelRows(rows) {
 function mapData(rep, h) {
   const out = mapDataRows(rep, h);
   if (est()) {
-    for (const key of ['hsRows', 'curRows', 'tideRows', 'periodRows', 'swellRows', 'windwaveRows']) out[key] = channelRows(out[key]);
+    for (const key of ['hsRows', 'curRows', 'tideRows', 'periodRows', 'swellRows', 'seaRows', 'windwaveRows']) out[key] = channelRows(out[key]);
     const inl = beach.inlet;
     let ib = 0;
     inl.xs.forEach((x, i) => { if (Math.abs(x - inl.barX) < Math.abs(inl.xs[ib] - inl.barX)) ib = i; });
@@ -310,6 +309,7 @@ function mapDataRows(rep, h) {
     tideRows: rows(flat(h.wl)),
     periodRows: rows(flat(fc.get('wave_period', h.i) || 0)),
     swellRows: rows(flat(fc.get('swell_wave_height', h.i) || 0)),
+    seaRows: rows(flat(fc.get('wave_height', h.i) || 0)),
     windwaveRows: rows(flat(fc.get('wind_wave_height', h.i) || 0)),
   };
 }
@@ -319,19 +319,20 @@ function report(rep, h, surf, shown) {
     : `${gd.niceTime(h.time)}   ${surf ? 'Surf: ' : ''}${shown}`;
   $('banner').style.background = STATUS_COLOURS[shown] || '#fff';
   const u = s.units;
-  const sea = 'Sea arriving: ' + h.trains.map((t) => `${t.name} ${gd.fmtH(t.height, u)} ${t.period.toFixed(0)} s from ${compass(t.fromDir)} (${t.fromDir.toFixed(0)}°)`).join('; ');
+  const seas = gd.seasText(beach.forecast, hours, k, u);
+  const sea = 'Made up of: ' + h.trains.map((t) => `${t.name} ${gd.fmtH(t.height, u)} ${t.period.toFixed(0)} s from ${compass(t.fromDir)} (${t.fromDir.toFixed(0)}°)`).join('; ');
   let lines;
   if (est()) {
     const bestIn = gd.barWindows(beach, hours, reports, k, 'in');
     const bestOut = gd.barWindows(beach, hours, reports, k, 'out');
-    lines = [...gd.barText(beach, rep, s, bestIn, bestOut), '', sea];
+    lines = [seas, '', ...gd.barText(beach, rep, s, bestIn, bestOut), '', sea];
     const away = h.incs.length ? h.incs[0].trains.filter((d) => !d.reaches).map((d) => d.train.name) : [];
     if (away.length) lines.push("Heading away from this inlet (they don't reach the bar): " + away.join(', '));
     lines.push(`Wind ${rep.windKn.toFixed(0)} kn gusting ${rep.gustKn.toFixed(0)} from ${compass(rep.windFrom)}, ${rep.windRel}.`);
   } else if (surf) {
-    lines = [...gd.surfText(beach, rep, s, gd.bestWindows(beach, hours, reports, k)), '', sea];
+    lines = [seas, '', ...gd.surfText(beach, rep, s, gd.bestWindows(beach, hours, reports, k)), '', sea];
   } else {
-    lines = [...rep.reasons, '', sea];
+    lines = [seas, '', ...rep.reasons, '', sea];
     const blocked = h.incs.length ? h.incs[0].trains.filter((d) => !d.reaches).map((d) => d.train.name) : [];
     if (blocked.length) lines.push('Heading away from this beach (no surf from them): ' + blocked.join(', '));
     lines.push(`Wind ${rep.windKn.toFixed(0)} kn gusting ${rep.gustKn.toFixed(0)} from ${compass(rep.windFrom)}, ${rep.windRel}. Rip current risk: ${rep.rip}` +
@@ -349,7 +350,7 @@ function report(rep, h, surf, shown) {
   for (const line of lines) {
     const p = document.createElement('div');
     p.textContent = line || ' ';
-    if (/^(DEPARTING|APPROACHING|Best daylight|ENTERING|LEAVING)/.test(line)) p.className = 'head';
+    if (/^(DEPARTING|APPROACHING|Best daylight|ENTERING|LEAVING|SEAS)/.test(line)) p.className = 'head';
     el.appendChild(p);
   }
 }
@@ -481,7 +482,16 @@ $('version').textContent = `Version ${VERSION}. Copyright © 2026 N. Tesla, Inc.
 applied();
 
 // ---------------------------------------------------------------- start
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  // When an update arrives the new service worker takes over at once (sw.js skips waiting);
+  // reload then so the new version shows now, not on the next start.
+  const hadOne = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadOne && !reloaded) { reloaded = true; location.reload(); }   // downloads are kept: quick
+  });
+  navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+}
 pruneCache().catch(() => {});
 try {
   const last = JSON.parse(localStorage.getItem('sss.last') || 'null');

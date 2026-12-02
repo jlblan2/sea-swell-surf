@@ -553,6 +553,41 @@ export function barReport(beach, hours, k, s) {
   };
 }
 
+// The seas offshore for hours[k], as a marine forecast gives them: the significant height at
+// the wave model's point, the bigger waves, the period, where they come from, what they are
+// made of, and whether they build or ease over the next 6 hours.
+export function seasText(fc, hours, k, u) {
+  const i = hours[k].i;
+  const hs = fc.get('wave_height', i);
+  if (hs == null) return 'SEAS OFFSHORE: no sea forecast for this hour.';
+  let line = `SEAS OFFSHORE: ${fmtH(hs, u)}`;
+  if (hs >= 0.1) line += ` (some waves to ${fmtH(1.3 * hs, u)}, the biggest in an hour about ${fmtH(1.75 * hs, u)})`;
+  const T = fc.get('wave_period', i), d = fc.get('wave_direction', i);
+  if (T) line += `, wave period ${f0(T)} s`;
+  if (d != null) line += `, from ${compass(d)} (${f0(d)}°)`;
+  line += '.';
+  const ww = fc.get('wind_wave_height', i) || 0, sw = fc.get('swell_wave_height', i) || 0;
+  if (hs >= 0.1 && (ww || sw)) {
+    line += ww > 1.5 * sw ? ' Mostly wind waves: short and steep.' : sw > 1.5 * ww ? ' Mostly swell.' : ' Swell and wind waves together.';
+  }
+  const nxt = [];
+  for (let j = k + 1; j < Math.min(k + 7, hours.length); j++) { const v = fc.get('wave_height', hours[j].i); if (v != null) nxt.push(v); }
+  if (nxt.length) {
+    const hi = Math.max(...nxt), lo = Math.min(...nxt), step = Math.max(0.15, 0.1 * hs);
+    if (hi - hs >= step && hi - hs >= hs - lo) line += ` Building to ${fmtH(hi, u)} in the next 6 hours.`;
+    else if (hs - lo >= step) line += ` Easing to ${fmtH(lo, u)} in the next 6 hours.`;
+    else line += ' About the same for the next 6 hours.';
+  }
+  return line;
+}
+
+// The table's Seas cell: height and period.
+export function seasCell(fc, i, u) {
+  const hs = fc.get('wave_height', i), T = fc.get('wave_period', i);
+  if (hs == null) return '-';
+  return fmtH(hs, u) + (T ? ` ${f0(T)}s` : '');
+}
+
 // '1.4 kn ebb' / '0.8 kn flood' / 'slack'
 export function fmtCur(ms, u) {
   if (Math.abs(ms) < 0.07) return 'slack';
@@ -703,19 +738,18 @@ export function barText(beach, rep, s, bestIn = [], bestOut = []) {
 }
 
 // The hourly table's cells at an inlet.
-export const INLET_COLUMNS = ['Time', 'Entering', 'Leaving', 'Sea', 'Main swell', 'Bar waves', 'Breakers', 'Set waves',
+export const INLET_COLUMNS = ['Time', 'Entering', 'Leaving', 'Seas', 'Main swell', 'Bar waves', 'Breakers', 'Set waves',
   'Steeper', 'Current', 'Bar depth', 'Wind kn', 'Tide', 'Water'];
 
 export function rowValuesInlet(beach, hours, k, rep, s, trendWord) {
   const u = s.units, h = hours[k];
-  const sea = beach.forecast.get('wave_height', h.i);
   const sw = h.trains.length ? h.trains.reduce((a, b) => (b.height > a.height ? b : a)) : null;
   let eff = '-';
   if (rep.blocked) eff = 'blocked';
   else if (rep.hsBar > 0.05 && Math.abs(rep.vBar) >= 0.15) eff = spct(rep.steepRatio - 1);
   return [
     niceTime(h.time), rep.statusIn, rep.statusOut,
-    sea != null ? fmtH(sea, u) : '-',
+    seasCell(beach.forecast, h.i, u),
     sw ? `${fmtH(sw.height, u)} ${sw.period.toFixed(0)}s ${compass(sw.fromDir)}` : '-',
     rep.blocked && rep.hsBar < 0.05 ? 'breaking' : fmtH(rep.hsBar, u),
     rep.lines.length ? fmtH(rep.hb, u) : '-',

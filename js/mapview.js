@@ -31,7 +31,7 @@ const AIR_BANDS = [[0, '#b07cff', '<32', '<0'], [4.4, '#7a4dff', '32-40', '0-4']
   [15.6, '#22c3e6', '50-60', '10-16'], [21.1, '#3fd17a', '60-70', '16-21'], [26.7, '#f2e13b', '70-80', '21-27'],
   [32.2, '#ff9f2e', '80-90', '27-32'], [1e9, '#ff4b3a', '90+', '32+']];
 const SWELL_COLOURS = ['#3fd0ff', '#9dff6b'];
-export const LAYERS = ['Wave heights', 'Swell height', 'Wind wave height', 'Wave period', 'Wind speed', 'Visibility',
+export const LAYERS = ['Wave heights', 'Sea height', 'Swell height', 'Wind wave height', 'Wave period', 'Wind speed', 'Visibility',
   'Precipitation', 'Cloud cover', 'Air temperature', 'Current speed', 'Water temperature', 'Tide height', 'None'];
 
 const band = (bands, v) => { for (const b of bands) if (v < b[0]) return b[1]; return bands[bands.length - 1][1]; };
@@ -156,6 +156,11 @@ export class MapView {
     if (L === 'Wave heights') {
       this.strips(wx.hsRows, az, (v) => band(HS_BANDS, v), 0.05);
       legend(`Wave height (${us ? 'ft' : 'm'}), significant`, HS_BANDS);
+    } else if (L === 'Sea height') {
+      if (g.sea) this.cells(g.sea, i, (v) => band(HS_BANDS, v), (v) => (us ? `${(v * gd.FT).toFixed(1)} ft` : `${v.toFixed(1)} m`), true, false);
+      this.strips(wx.seaRows, az, (v) => band(HS_BANDS, v), 0.02);
+      if (!g.sea) waitO();
+      legend(`Sea height offshore, swell and wind waves (${us ? 'ft' : 'm'})`, HS_BANDS);
     } else if (L === 'Swell height' || L === 'Wind wave height') {
       const grid = L === 'Swell height' ? g.swell : g.windwave;
       if (grid) this.cells(grid, i, (v) => band(HS_BANDS, v), (v) => (us ? `${(v * gd.FT).toFixed(1)} ft` : `${v.toFixed(1)} m`), true, false);

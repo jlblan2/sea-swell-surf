@@ -500,6 +500,8 @@ para("The Colour menu under the map colors the map by one thing at a time, for t
 table(["Colour", "What it shows"], [
     ["Wave heights", "The app’s own model of the waves coming in over the seabed, between "
                      "the five profiles. Waves grow just before a bar and drop where they break."],
+    ["Sea height", "The seas out at sea, swell and wind waves together, in the wave model’s "
+                   "cells (about 9 km), with arrows the way they travel."],
     ["Swell height", "The main swell out at sea, in the wave model’s cells (about 9 km), with "
                      "arrows the way it travels."],
     ["Wind wave height", "The short, steep waves raised by the local wind, out at sea."],
@@ -544,8 +546,9 @@ table(["Column", "Meaning"], [
     ["Time", "Local time at the beach."],
     ["Status", "NO-GO, CAUTION, GO or NO SURF, against your Settings (section 12). With Surfing "
                "selected this column is called Surf and gives the surf rating (section 10)."],
-    ["Sea", "Significant wave height of the whole sea offshore: the average of the highest third "
-            "of the waves, about what an experienced eye reports."],
+    ["Seas", "Significant wave height of the whole sea offshore (swell and wind waves together) "
+             "and its period: the average of the highest third of the waves, about what an "
+             "experienced eye reports."],
     ["Main swell", "The biggest wave train offshore: height, period and where it comes from."],
     ["Breakers", "Significant height of the breakers at the worst break line."],
     ["Set waves", "The bigger waves of a set breaking there (the average of the highest 1 in 10). "
@@ -601,8 +604,11 @@ phones([("guidance", "Guidance: the status and why."),
         ("guidance-2", "Further down: approaching, tide and water.")])
 para("With Boating selected, the Guidance tab explains the status for the hour picked:")
 bullets([
+    ("SEAS OFFSHORE ", "at the top: the seas as a marine forecast gives them, with the bigger "
+     "waves, the period, where they come from, and whether they build or ease over the next 6 "
+     "hours. It heads the Surf report and the Bar tab too."),
     ("The reasons ", "for the status, for example set waves above your limit."),
-    ("Sea arriving: ", "each wave train offshore, and any heading away from the beach."),
+    ("Made up of: ", "each wave train offshore, and any heading away from the beach."),
     ("Wind and rip current risk, ", "with the reasons for the risk."),
     ("Each break line: ", "where it starts and ends, the depth, breaker height and type."),
     ("Surf zone and transit: ", "how wide it is and how long you will be in it at your speed."),
